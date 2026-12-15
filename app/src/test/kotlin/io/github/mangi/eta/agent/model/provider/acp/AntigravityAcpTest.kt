@@ -21,7 +21,7 @@ class AntigravityAcpTest {
             ProviderUrls.antigravityAcpWsUrl("https://eta.example.com:22225/v1"),
         )
         assertEquals(
-            "wss://eta.example.com:22225/v1/acp/ws",
+            "wss://eta.example.com:22225/acp/ws",
             ProviderUrls.antigravityAcpWsUrl("https://eta.example.com:22225/"),
         )
         assertEquals(
