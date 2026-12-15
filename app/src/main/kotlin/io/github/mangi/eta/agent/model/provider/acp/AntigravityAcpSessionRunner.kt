@@ -20,6 +20,7 @@ import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -295,6 +296,7 @@ internal class AntigravityAcpSessionRunner(
 
         return JSONObject().apply {
             put("type", "run_start")
+            put("run_id", UUID.randomUUID().toString())
             put("eta_session_id", sessionId)
             put("agent_mode", config.acpAgentMode)
             put("model_id", config.model.trim())
