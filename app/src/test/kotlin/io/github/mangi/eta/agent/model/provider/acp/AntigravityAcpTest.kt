@@ -47,7 +47,7 @@ class AntigravityAcpTest {
             apiKey = "secret-token",
             endpointMode = AntigravityAcpMode.MOBILE_ONLY,
         )
-        assertEquals(ApiProtocol.ANTIGRAVITY_ACP_MOBILE_ONLY, mobileOnly.configuredProtocol())
+        assertEquals(ApiProtocol.ANTIGRAVITY_ACP_MOBILE_ONLY, mobileOnly.configuredProtocol)
 
         val entity = mobileOnly.toEntity()
         assertEquals(ProviderTypes.ANTIGRAVITY_ACP, entity.type)
