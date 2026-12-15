@@ -8,6 +8,7 @@ import io.github.mangi.eta.data.model.AntigravityAcpMode
 import io.github.mangi.eta.data.model.AntigravityAcpProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.ProviderTypes
+import io.github.mangi.eta.data.model.configuredProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,8 +50,8 @@ class AntigravityAcpTest {
         assertEquals(ApiProtocol.ANTIGRAVITY_ACP_MOBILE_ONLY, mobileOnly.configuredProtocol())
 
         val entity = mobileOnly.toEntity()
-        assertEquals(ProviderTypes.ANTIGRAVITY_ACP, entity.providerType)
-        assertEquals(AntigravityAcpMode.MOBILE_ONLY.storageValue, entity.endpointMode)
+        assertEquals(ProviderTypes.ANTIGRAVITY_ACP, entity.type)
+        assertEquals(AntigravityAcpMode.MOBILE_ONLY, entity.endpointMode)
 
         val restored = ProviderWithModels(entity, emptyList()).toDomain()
         assertTrue(restored is AntigravityAcpProviderSetting)

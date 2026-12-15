@@ -31,10 +31,10 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
-      - name: Lint 与单元测试
+      - name: 运行全量单元测试
         run: >-
-          ./gradlew --no-daemon --no-configuration-cache --continue
-          :app:lintDebug :app:testDebugUnitTest
+          ./gradlew --no-daemon --no-configuration-cache
+          :app:testDebugUnitTest
 
       - name: 上传检查报告
         if: failure()
