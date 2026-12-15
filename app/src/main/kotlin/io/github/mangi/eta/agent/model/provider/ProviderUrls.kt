@@ -45,6 +45,18 @@ internal object ProviderUrls {
     fun anthropicModelsUrl(baseUrl: String): String =
         appendAnthropicV1Path(baseUrl, "models")
 
+    fun antigravityAcpWsUrl(baseUrl: String): String {
+        val httpUrl = appendPath(baseUrl, "acp/ws")
+        return when {
+            httpUrl.startsWith("https://", ignoreCase = true) -> "wss://" + httpUrl.substring(8)
+            httpUrl.startsWith("http://", ignoreCase = true) -> "ws://" + httpUrl.substring(7)
+            else -> httpUrl
+        }
+    }
+
+    fun antigravityAcpCompleteUrl(baseUrl: String): String =
+        appendPath(baseUrl, "complete")
+
     fun previewInferenceUrl(
         protocol: ApiProtocol,
         baseUrl: String,
@@ -70,6 +82,8 @@ internal object ProviderUrls {
                 }
                 "${vertexModelBaseUrl(apiBase, model, vertexProject, vertexLocation)}:streamGenerateContent?alt=sse"
             }
+            ApiProtocol.ANTIGRAVITY_ACP_HYBRID,
+            ApiProtocol.ANTIGRAVITY_ACP_MOBILE_ONLY -> antigravityAcpWsUrl(normalized)
         }
     }
 

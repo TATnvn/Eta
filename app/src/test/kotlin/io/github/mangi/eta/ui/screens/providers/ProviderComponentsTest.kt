@@ -167,6 +167,7 @@ class ProviderComponentsTest {
             ProviderSourceTypes.STEPFUN to R.drawable.provider_logo_stepfun,
             ProviderSourceTypes.SILICONFLOW to R.drawable.provider_logo_siliconflow,
             ProviderSourceTypes.OPENROUTER to R.drawable.provider_logo_openrouter,
+            ProviderSourceTypes.ANTIGRAVITY to R.drawable.provider_logo_antigravity,
         )
 
         expected.forEach { (sourceType, logo) ->

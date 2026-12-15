@@ -6,6 +6,7 @@ internal enum class ApiProtocol(
     val runtimeProviderType: String,
     val openAiEndpointMode: String = OpenAiEndpointMode.CHAT_COMPLETIONS,
     val geminiEndpointMode: String = GeminiEndpointMode.AI_STUDIO,
+    val acpAgentMode: String = AntigravityAcpMode.HYBRID,
     val displayName: String,
     val listLabel: String,
     val shortLabel: String,
@@ -63,6 +64,24 @@ internal enum class ApiProtocol(
         listLabel = "Vertex AI",
         shortLabel = "Vertex AI",
         placeholderBaseUrl = GeminiProviderSetting.DEFAULT_VERTEX_BASE_URL,
+    ),
+    ANTIGRAVITY_ACP_HYBRID(
+        wireId = "antigravity_acp_hybrid",
+        runtimeProviderType = ProviderTypes.ANTIGRAVITY_ACP,
+        acpAgentMode = AntigravityAcpMode.HYBRID,
+        displayName = "Antigravity ACP (Hybrid PC + Phone)",
+        listLabel = "ACP Hybrid",
+        shortLabel = "ACP Hybrid",
+        placeholderBaseUrl = AntigravityAcpProviderSetting.DEFAULT_BASE_URL,
+    ),
+    ANTIGRAVITY_ACP_MOBILE_ONLY(
+        wireId = "antigravity_acp_mobile_only",
+        runtimeProviderType = ProviderTypes.ANTIGRAVITY_ACP,
+        acpAgentMode = AntigravityAcpMode.MOBILE_ONLY,
+        displayName = "Antigravity ACP (Mobile Tools Only)",
+        listLabel = "ACP Mobile",
+        shortLabel = "ACP Mobile",
+        placeholderBaseUrl = AntigravityAcpProviderSetting.DEFAULT_BASE_URL,
     );
 
     val isOpenAi: Boolean
@@ -76,6 +95,9 @@ internal enum class ApiProtocol(
 
     val isVertexAi: Boolean
         get() = this == GEMINI_VERTEX_AI
+
+    val isAntigravityAcp: Boolean
+        get() = this == ANTIGRAVITY_ACP_HYBRID || this == ANTIGRAVITY_ACP_MOBILE_ONLY
 
     val supportsHostedWebSearch: Boolean
         get() = this == OPENAI_RESPONSES || this == GEMINI_INTERACTIONS
@@ -92,6 +114,11 @@ internal enum class ApiProtocol(
             GEMINI_INTERACTIONS,
             GEMINI_GENERATE_CONTENT,
             GEMINI_VERTEX_AI,
+        )
+
+        val ANTIGRAVITY_ACP: List<ApiProtocol> = listOf(
+            ANTIGRAVITY_ACP_HYBRID,
+            ANTIGRAVITY_ACP_MOBILE_ONLY,
         )
 
         /** 单模型级协议覆写与多协议网关分流开放的全部无状态标准协议。 */
@@ -111,12 +138,17 @@ internal enum class ApiProtocol(
             providerType: String,
             openAiEndpointMode: String = OpenAiEndpointMode.CHAT_COMPLETIONS,
             geminiEndpointMode: String = GeminiEndpointMode.AI_STUDIO,
+            acpAgentMode: String = AntigravityAcpMode.HYBRID,
         ): ApiProtocol = when (providerType) {
             ProviderTypes.ANTHROPIC -> ANTHROPIC_MESSAGES
             ProviderTypes.GEMINI -> when (GeminiEndpointMode.normalize(geminiEndpointMode)) {
                 GeminiEndpointMode.VERTEX_AI -> GEMINI_VERTEX_AI
                 GeminiEndpointMode.GENERATE_CONTENT -> GEMINI_GENERATE_CONTENT
                 else -> GEMINI_INTERACTIONS
+            }
+            ProviderTypes.ANTIGRAVITY_ACP -> when (AntigravityAcpMode.normalize(acpAgentMode)) {
+                AntigravityAcpMode.MOBILE_ONLY -> ANTIGRAVITY_ACP_MOBILE_ONLY
+                else -> ANTIGRAVITY_ACP_HYBRID
             }
             else -> if (openAiEndpointMode == OpenAiEndpointMode.RESPONSES) {
                 OPENAI_RESPONSES
@@ -131,6 +163,7 @@ internal val ProviderSetting.configuredProtocol: ApiProtocol
     get() = when (this) {
         is AnthropicProviderSetting -> ApiProtocol.ANTHROPIC_MESSAGES
         is GeminiProviderSetting -> ApiProtocol.fromStorage(ProviderTypes.GEMINI, geminiEndpointMode = endpointMode)
+        is AntigravityAcpProviderSetting -> ApiProtocol.fromStorage(ProviderTypes.ANTIGRAVITY_ACP, acpAgentMode = endpointMode)
         is OpenAiCompatibleProviderSetting -> ApiProtocol.fromStorage(ProviderTypes.OPENAI_COMPATIBLE, openAiEndpointMode = endpointMode)
         is CustomProviderSetting -> ApiProtocol.fromStorage(ProviderTypes.CUSTOM, openAiEndpointMode = endpointMode)
     }

@@ -51,7 +51,7 @@ class BuiltinProvidersTest {
             ApiProtocol.UNIVERSAL,
         )
         assertEquals(
-            ApiProtocol.UNIVERSAL + ApiProtocol.GEMINI,
+            ApiProtocol.UNIVERSAL + ApiProtocol.GEMINI + ApiProtocol.ANTIGRAVITY_ACP,
             ApiProtocol.entries,
         )
         assertEquals(
@@ -73,6 +73,7 @@ class BuiltinProvidersTest {
             (providers.getValue(BuiltinProviders.HUNYUAN_ID) as OpenAiCompatibleProviderSetting).endpointMode,
         )
         assertTrue(BuiltinProviders.SILICONFLOW_ID in providers)
+        assertTrue(BuiltinProviders.ANTIGRAVITY_ACP_ID in providers)
         assertEquals((0 until BuiltinProviders.PROVIDERS.size).toList(), BuiltinProviders.PROVIDERS.map { it.sortOrder })
     }
 

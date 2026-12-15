@@ -8,6 +8,7 @@ import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
+import io.github.mangi.eta.data.model.AntigravityAcpMode
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.Model
@@ -350,6 +351,11 @@ internal object RuntimeConfigRepository {
             } else {
                 GeminiEndpointMode.AI_STUDIO
             },
+            acpAgentMode = if (effectiveProtocol.isAntigravityAcp) {
+                effectiveProtocol.acpAgentMode
+            } else {
+                AntigravityAcpMode.HYBRID
+            },
             vertexProject = (provider as? GeminiProviderSetting)?.vertexProject?.trim().orEmpty(),
             vertexLocation = (provider as? GeminiProviderSetting)?.vertexLocation?.trim()
                 ?.ifBlank { GeminiProviderSetting.DEFAULT_VERTEX_LOCATION }
@@ -366,6 +372,9 @@ internal object RuntimeConfigRepository {
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
         val effectiveProtocol = provider.effectiveProtocolFor(model)
+        if (effectiveProtocol.isAntigravityAcp) {
+            return model.reasoningCapabilities
+        }
         if (effectiveProtocol.isGemini) {
             if (effectiveProtocol.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             if (effectiveProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT) {

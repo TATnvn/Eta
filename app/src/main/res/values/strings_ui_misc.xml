@@ -88,6 +88,8 @@
   <string name="provider_i18n_protocol_gemini_summary">Modern API</string>
   <string name="provider_i18n_protocol_gemini_generate_summary">Legacy API</string>
   <string name="provider_i18n_protocol_vertex_summary">Enterprise platform</string>
+  <string name="provider_i18n_protocol_acp_hybrid_summary">PC ACP + phone tools (full desktop &amp; mobile control)</string>
+  <string name="provider_i18n_protocol_acp_mobile_only_summary">PC ACP + phone tools only (minimal token overhead)</string>
   <string name="provider_i18n_base_url_example">Example: %1$s</string>
   <string name="provider_i18n_multi_protocol">Multi-protocol</string>
   <string name="provider_i18n_model_protocol_title">API protocol</string>

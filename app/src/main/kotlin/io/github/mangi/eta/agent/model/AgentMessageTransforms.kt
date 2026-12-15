@@ -88,6 +88,7 @@ internal object AgentMessageTransforms {
             EndpointKind.GEMINI_INTERACTIONS,
             EndpointKind.GEMINI_GENERATE_CONTENT,
             EndpointKind.VERTEX_GENERATE_CONTENT,
+            EndpointKind.ANTIGRAVITY_ACP,
             -> replayFiltered
         }
         return idNormalized

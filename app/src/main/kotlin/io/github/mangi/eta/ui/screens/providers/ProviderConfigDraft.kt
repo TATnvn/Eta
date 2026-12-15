@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.model.provider.CustomBodyFilter
 import io.github.mangi.eta.agent.model.provider.CustomHeaderFilter
 import io.github.mangi.eta.agent.model.provider.ProviderUrls
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
+import io.github.mangi.eta.data.model.AntigravityAcpProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.CustomHeader
@@ -218,6 +219,23 @@ internal fun buildUpdatedProvider(
             vertexProject = vertexProject.trim(),
             vertexLocation = vertexLocation.trim().ifBlank { GeminiProviderSetting.DEFAULT_VERTEX_LOCATION },
         )
+        ApiProtocol.ANTIGRAVITY_ACP_HYBRID,
+        ApiProtocol.ANTIGRAVITY_ACP_MOBILE_ONLY -> AntigravityAcpProviderSetting(
+            id = source.id,
+            name = trimmedName,
+            baseUrl = trimmedUrl,
+            sourceType = if (source.isBuiltIn) source.sourceType else ProviderSourceTypes.ANTIGRAVITY,
+            apiKey = trimmedKey,
+            isEnabled = isEnabled,
+            isBuiltIn = source.isBuiltIn,
+            sortOrder = source.sortOrder,
+            systemPrompt = prompt,
+            models = source.models,
+            customHeaders = trimmedHeaders,
+            customBody = customBody,
+            createdAt = source.createdAt,
+            endpointMode = protocol.acpAgentMode,
+        )
         ApiProtocol.OPENAI_RESPONSES,
         ApiProtocol.OPENAI_CHAT_COMPLETIONS -> if (keepOpenAiStorage) {
             OpenAiCompatibleProviderSetting(
@@ -303,7 +321,7 @@ internal fun providerAccountAuthMode(provider: ProviderSetting): String? {
             else -> null
         }
     }
-    if (provider.configuredProtocol.isAnthropic || provider.configuredProtocol.isGemini) return null
+    if (provider.configuredProtocol.isAnthropic || provider.configuredProtocol.isGemini || provider.configuredProtocol.isAntigravityAcp) return null
     return when (ProviderSourceRegistry.resolve(provider)) {
         ProviderSourceTypes.OPENAI -> ProviderAuthModes.OPENAI_CHATGPT
         ProviderSourceTypes.XAI -> ProviderAuthModes.XAI_GROK

@@ -25,6 +25,7 @@ internal object ProviderSourceRegistry {
         ProviderSourceTypes.SILICONFLOW,
         ProviderSourceTypes.OPENROUTER,
         ProviderSourceTypes.MISTRAL,
+        ProviderSourceTypes.ANTIGRAVITY,
     )
 
     fun normalize(sourceType: String?): String {
@@ -47,6 +48,7 @@ internal object ProviderSourceRegistry {
         providerType: String,
     ): String {
         if (providerType == ProviderTypes.GEMINI) return ProviderSourceTypes.GEMINI
+        if (providerType == ProviderTypes.ANTIGRAVITY_ACP) return ProviderSourceTypes.ANTIGRAVITY
         val normalized = normalize(sourceType)
         if (normalized != ProviderSourceTypes.CUSTOM) {
             return normalized
@@ -98,6 +100,7 @@ internal object ProviderSourceRegistry {
             BuiltinProviders.STEPFUN_ID -> ProviderSourceTypes.STEPFUN
             BuiltinProviders.SILICONFLOW_ID -> ProviderSourceTypes.SILICONFLOW
             BuiltinProviders.OPENROUTER_ID -> ProviderSourceTypes.OPENROUTER
+            BuiltinProviders.ANTIGRAVITY_ACP_ID -> ProviderSourceTypes.ANTIGRAVITY
             else -> null
         }
 

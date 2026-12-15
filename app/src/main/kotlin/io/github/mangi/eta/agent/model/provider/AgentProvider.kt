@@ -30,6 +30,7 @@ internal enum class EndpointKind {
     GEMINI_INTERACTIONS,
     GEMINI_GENERATE_CONTENT,
     VERTEX_GENERATE_CONTENT,
+    ANTIGRAVITY_ACP,
 }
 
 internal enum class ProviderRequestPurpose {

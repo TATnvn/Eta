@@ -94,5 +94,6 @@ internal fun ProviderSetting.hasModelProtocolOverrides(): Boolean {
 internal fun ProviderSetting.allowedProtocols(isNew: Boolean): List<ApiProtocol> = when {
     isNew || !isBuiltIn -> ApiProtocol.entries
     id == BuiltinProviders.GEMINI_ID -> ApiProtocol.GEMINI
+    id == BuiltinProviders.ANTIGRAVITY_ACP_ID -> ApiProtocol.ANTIGRAVITY_ACP
     else -> ApiProtocol.UNIVERSAL
 }

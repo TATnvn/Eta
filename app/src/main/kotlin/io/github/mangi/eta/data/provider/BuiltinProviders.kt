@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
+import io.github.mangi.eta.data.model.AntigravityAcpMode
+import io.github.mangi.eta.data.model.AntigravityAcpProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
@@ -38,6 +40,7 @@ internal object BuiltinProviders {
     const val STEPFUN_ID = "builtin-stepfun"
     const val OPENROUTER_ID = "builtin-openrouter"
     const val SILICONFLOW_ID = "builtin-siliconflow"
+    const val ANTIGRAVITY_ACP_ID = "builtin-antigravity-acp"
 
     val PROVIDERS: List<ProviderSetting> = listOf(
         OpenAiCompatibleProviderSetting(
@@ -177,6 +180,17 @@ internal object BuiltinProviders {
             isBuiltIn = true,
             sortOrder = 14,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
+        ),
+        AntigravityAcpProviderSetting(
+            id = ANTIGRAVITY_ACP_ID,
+            name = "Antigravity ACP",
+            baseUrl = AntigravityAcpProviderSetting.DEFAULT_BASE_URL,
+            sourceType = ProviderSourceTypes.ANTIGRAVITY,
+            isEnabled = false,
+            isBuiltIn = true,
+            sortOrder = 15,
+            systemPrompt = DEFAULT_SYSTEM_PROMPT,
+            endpointMode = AntigravityAcpMode.HYBRID,
         ),
     )
 

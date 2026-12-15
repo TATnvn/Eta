@@ -10,6 +10,8 @@ import androidx.room.Relation
 import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
+import io.github.mangi.eta.data.model.AntigravityAcpMode
+import io.github.mangi.eta.data.model.AntigravityAcpProviderSetting
 import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.CustomProviderSetting
@@ -134,6 +136,7 @@ internal fun ProviderSetting.toEntity(): ProviderEntity =
             is CustomProviderSetting -> endpointMode
             is AnthropicProviderSetting -> OpenAiEndpointMode.CHAT_COMPLETIONS
             is GeminiProviderSetting -> GeminiEndpointMode.normalize(endpointMode)
+            is AntigravityAcpProviderSetting -> AntigravityAcpMode.normalize(endpointMode)
         },
         hostedWebSearchEnabled = hostedWebSearchEnabled,
         anthropicVersion = when (this) {
@@ -200,6 +203,23 @@ internal fun ProviderWithModels.toDomain(): ProviderSetting {
             vertexLocation = provider.vertexLocation.ifBlank { GeminiProviderSetting.DEFAULT_VERTEX_LOCATION },
         )
 
+        ProviderTypes.ANTIGRAVITY_ACP -> AntigravityAcpProviderSetting(
+            id = provider.id,
+            name = provider.name,
+            baseUrl = provider.baseUrl,
+            sourceType = sourceType,
+            apiKey = provider.apiKey,
+            isEnabled = provider.isEnabled,
+            isBuiltIn = provider.isBuiltIn,
+            sortOrder = provider.sortOrder,
+            systemPrompt = provider.systemPrompt,
+            models = domainModels,
+            customHeaders = ProviderJson.decodeHeaders(provider.customHeadersJson),
+            customBody = ProviderJson.decodeBody(provider.customBodyJson),
+            createdAt = provider.createdAt,
+            endpointMode = AntigravityAcpMode.normalize(provider.endpointMode),
+        )
+
         ProviderTypes.CUSTOM -> CustomProviderSetting(
             id = provider.id,
             name = provider.name,
@@ -245,6 +265,7 @@ private val ProviderSetting.storageType: String
         is OpenAiCompatibleProviderSetting -> ProviderTypes.OPENAI_COMPATIBLE
         is AnthropicProviderSetting -> ProviderTypes.ANTHROPIC
         is GeminiProviderSetting -> ProviderTypes.GEMINI
+        is AntigravityAcpProviderSetting -> ProviderTypes.ANTIGRAVITY_ACP
         is CustomProviderSetting -> ProviderTypes.CUSTOM
     }
 

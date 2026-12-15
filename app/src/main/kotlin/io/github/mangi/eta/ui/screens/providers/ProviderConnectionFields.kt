@@ -212,5 +212,7 @@ private fun protocolSummaryText(protocol: ApiProtocol): String = stringResource(
         ApiProtocol.GEMINI_INTERACTIONS -> R.string.provider_i18n_protocol_gemini_summary
         ApiProtocol.GEMINI_GENERATE_CONTENT -> R.string.provider_i18n_protocol_gemini_generate_summary
         ApiProtocol.GEMINI_VERTEX_AI -> R.string.provider_i18n_protocol_vertex_summary
+        ApiProtocol.ANTIGRAVITY_ACP_HYBRID -> R.string.provider_i18n_protocol_acp_hybrid_summary
+        ApiProtocol.ANTIGRAVITY_ACP_MOBILE_ONLY -> R.string.provider_i18n_protocol_acp_mobile_only_summary
     },
 )

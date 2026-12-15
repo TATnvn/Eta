@@ -135,6 +135,7 @@ internal object AgentRuntimeWire {
     private const val KEY_ANTHROPIC_VERSION = "anthropic_version"
     private const val KEY_OPENAI_ENDPOINT_MODE = "openai_endpoint_mode"
     private const val KEY_GEMINI_ENDPOINT_MODE = "gemini_endpoint_mode"
+    private const val KEY_ACP_AGENT_MODE = "acp_agent_mode"
     private const val KEY_VERTEX_PROJECT = "vertex_project"
     private const val KEY_VERTEX_LOCATION = "vertex_location"
     private const val KEY_HOSTED_WEB_SEARCH_ENABLED = "hosted_web_search_enabled"
@@ -368,6 +369,7 @@ internal object AgentRuntimeWire {
         putString(KEY_ANTHROPIC_VERSION, request.config.anthropicVersion)
         putString(KEY_OPENAI_ENDPOINT_MODE, request.config.openAiEndpointMode)
         putString(KEY_GEMINI_ENDPOINT_MODE, request.config.geminiEndpointMode)
+        putString(KEY_ACP_AGENT_MODE, request.config.acpAgentMode)
         putString(KEY_VERTEX_PROJECT, request.config.vertexProject)
         putString(KEY_VERTEX_LOCATION, request.config.vertexLocation)
         putBoolean(KEY_HOSTED_WEB_SEARCH_ENABLED, request.config.hostedWebSearchEnabled)
@@ -521,6 +523,9 @@ internal object AgentRuntimeWire {
                     .ifBlank { io.github.mangi.eta.data.model.OpenAiEndpointMode.CHAT_COMPLETIONS },
                 geminiEndpointMode = io.github.mangi.eta.data.model.GeminiEndpointMode.normalize(
                     bundle.getString(KEY_GEMINI_ENDPOINT_MODE),
+                ),
+                acpAgentMode = io.github.mangi.eta.data.model.AntigravityAcpMode.normalize(
+                    bundle.getString(KEY_ACP_AGENT_MODE),
                 ),
                 vertexProject = bundle.getString(KEY_VERTEX_PROJECT).orEmpty().trim(),
                 vertexLocation = bundle.getString(KEY_VERTEX_LOCATION).orEmpty().trim()

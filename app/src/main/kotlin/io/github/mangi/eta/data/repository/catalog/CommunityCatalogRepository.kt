@@ -6,6 +6,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
+import io.github.mangi.eta.data.model.AntigravityAcpProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.GeminiProviderSetting
@@ -190,6 +191,15 @@ internal object CommunityCatalogRepository {
                 baseUrl = selection.baseUrl,
                 sourceType = ProviderSourceTypes.CUSTOM,
                 endpointMode = selection.protocol.geminiEndpointMode,
+                isEnabled = false,
+                models = importedModels,
+            )
+            ApiProtocol.ANTIGRAVITY_ACP_HYBRID,
+            ApiProtocol.ANTIGRAVITY_ACP_MOBILE_ONLY -> AntigravityAcpProviderSetting(
+                id = UUID.randomUUID().toString(),
+                name = selection.name,
+                baseUrl = selection.baseUrl,
+                endpointMode = selection.protocol.acpAgentMode,
                 isEnabled = false,
                 models = importedModels,
             )

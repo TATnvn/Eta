@@ -60,6 +60,7 @@ jobs:
         uses: ./.github/actions/setup-build
 
       - name: 还原发布证书
+        id: signing
         env:
           ETA_RELEASE_KEYSTORE_BASE64: ${{ secrets.ETA_RELEASE_KEYSTORE_BASE64 }}
           ETA_RELEASE_STORE_PASSWORD: ${{ secrets.ETA_RELEASE_STORE_PASSWORD }}
@@ -70,15 +71,18 @@ jobs:
                 -z "$ETA_RELEASE_STORE_PASSWORD" ||
                 -z "$ETA_RELEASE_KEY_ALIAS" ||
                 -z "$ETA_RELEASE_KEY_PASSWORD" ]]; then
-            echo "::error::缺少 Release 签名 Secrets，请检查仓库的 Actions Secrets。"
-            exit 1
+            echo "::notice::未配置 Release 签名 Secrets，本次仅构建可直接安装的 Debug APK。"
+            echo "has_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           printf '%s' "$ETA_RELEASE_KEYSTORE_BASE64" \
             | base64 --decode \
             > "$RUNNER_TEMP/eta-release.jks"
+          echo "has_release=true" >> "$GITHUB_OUTPUT"
 
-      - name: 构建 Debug 与 Release APK
+      - name: 构建 APK
         env:
+          HAS_RELEASE: ${{ steps.signing.outputs.has_release }}
           ETA_RELEASE_STORE_FILE: ${{ runner.temp }}/eta-release.jks
           ETA_RELEASE_STORE_PASSWORD: ${{ secrets.ETA_RELEASE_STORE_PASSWORD }}
           ETA_RELEASE_KEY_ALIAS: ${{ secrets.ETA_RELEASE_KEY_ALIAS }}
@@ -89,16 +93,20 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
             metadata_arg=("-Peta.buildMetadata=${GITHUB_SHA::7}")
           fi
-          ./gradlew --no-daemon --no-configuration-cache "${metadata_arg[@]}" \
-            :app:assembleDebug :app:assembleRelease
+          gradle_tasks=(":app:assembleDebug")
+          if [[ "$HAS_RELEASE" == "true" ]]; then
+            gradle_tasks+=(":app:assembleRelease")
+          fi
+          ./gradlew --no-daemon --no-configuration-cache "${metadata_arg[@]}" "${gradle_tasks[@]}"
 
       - name: 验证并整理 APK
         id: apk
+        env:
+          HAS_RELEASE: ${{ steps.signing.outputs.has_release }}
         run: |
           # 文件名由 Gradle 按 versionName 生成，例如 Eta-vX.Y.Z.apk、Eta-vX.Y.Z-debug+<sha>.apk
           shopt -s nullglob
           debug_apks=(app/build/outputs/apk/debug/Eta-v*.apk)
-          release_apks=(app/build/outputs/apk/release/Eta-v*.apk)
           apksigner_path="$(find "$ANDROID_HOME/build-tools" \
             -type f -name apksigner | sort -V | tail -n 1)"
 
@@ -106,28 +114,32 @@ jobs:
             echo "::error::Debug APK 数量异常（${#debug_apks[@]}）。"
             exit 1
           fi
-          if [[ ${#release_apks[@]} -ne 1 ]]; then
-            echo "::error::Release APK 数量异常（${#release_apks[@]}）。"
-            exit 1
-          fi
           if [[ -z "$apksigner_path" ]]; then
             echo "::error::未找到 apksigner。"
             exit 1
           fi
+          "$apksigner_path" verify "${debug_apks[0]}"
+          echo "debug_path=${debug_apks[0]}" >> "$GITHUB_OUTPUT"
 
-          "$apksigner_path" verify "${release_apks[0]}"
-
-          # 发版标签必须与 versionName 一致，避免标签与安装包版本错位
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            version_name="$(jq -r '.elements[0].versionName' \
-              app/build/outputs/apk/release/output-metadata.json)"
-            if [[ "$GITHUB_REF_NAME" != "v$version_name" ]]; then
-              echo "::error::标签 $GITHUB_REF_NAME 与 versionName $version_name 不一致。"
+          if [[ "$HAS_RELEASE" == "true" ]]; then
+            release_apks=(app/build/outputs/apk/release/Eta-v*.apk)
+            if [[ ${#release_apks[@]} -ne 1 ]]; then
+              echo "::error::Release APK 数量异常（${#release_apks[@]}）。"
               exit 1
             fi
+            "$apksigner_path" verify "${release_apks[0]}"
+
+            # 发版标签必须与 versionName 一致，避免标签与安装包版本错位
+            if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+              version_name="$(jq -r '.elements[0].versionName' \
+                app/build/outputs/apk/release/output-metadata.json)"
+              if [[ "$GITHUB_REF_NAME" != "v$version_name" ]]; then
+                echo "::error::标签 $GITHUB_REF_NAME 与 versionName $version_name 不一致。"
+                exit 1
+              fi
+            fi
+            echo "release_path=${release_apks[0]}" >> "$GITHUB_OUTPUT"
           fi
-          echo "debug_path=${debug_apks[0]}" >> "$GITHUB_OUTPUT"
-          echo "release_path=${release_apks[0]}" >> "$GITHUB_OUTPUT"
 
       - name: 上传 Debug APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -138,6 +150,7 @@ jobs:
           retention-days: 14
 
       - name: 上传 Release APK
+        if: steps.signing.outputs.has_release == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           path: ${{ steps.apk.outputs.release_path }}

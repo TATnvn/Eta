@@ -7,7 +7,18 @@ internal object ProviderTypes {
     const val OPENAI_COMPATIBLE = "openai_compatible"
     const val ANTHROPIC = "anthropic"
     const val GEMINI = "gemini"
+    const val ANTIGRAVITY_ACP = "antigravity_acp"
     const val CUSTOM = "custom"
+}
+
+internal object AntigravityAcpMode {
+    const val HYBRID = "hybrid"
+    const val MOBILE_ONLY = "mobile_only"
+
+    fun normalize(value: String?): String = when (value?.trim()?.lowercase()) {
+        MOBILE_ONLY -> MOBILE_ONLY
+        else -> HYBRID
+    }
 }
 
 internal object OpenAiEndpointMode {
@@ -53,6 +64,7 @@ internal object ProviderSourceTypes {
     const val SILICONFLOW = "siliconflow"
     const val OPENROUTER = "openrouter"
     const val MISTRAL = "mistral"
+    const val ANTIGRAVITY = "antigravity"
 }
 
 @Serializable
@@ -154,6 +166,30 @@ data class GeminiProviderSetting(
 }
 
 @Serializable
+@SerialName(ProviderTypes.ANTIGRAVITY_ACP)
+data class AntigravityAcpProviderSetting(
+    override val id: String,
+    override val name: String,
+    override val baseUrl: String = DEFAULT_BASE_URL,
+    override val sourceType: String = ProviderSourceTypes.ANTIGRAVITY,
+    override val apiKey: String = "",
+    override val isEnabled: Boolean = true,
+    override val isBuiltIn: Boolean = false,
+    override val sortOrder: Int = 0,
+    override val systemPrompt: String? = null,
+    override val models: List<Model> = emptyList(),
+    override val customHeaders: List<CustomHeader> = emptyList(),
+    override val customBody: List<CustomBody> = emptyList(),
+    override val createdAt: Long = System.currentTimeMillis(),
+    val endpointMode: String = AntigravityAcpMode.HYBRID,
+    override val authMode: String = ProviderAuthModes.API_KEY,
+) : ProviderSetting {
+    companion object {
+        const val DEFAULT_BASE_URL = "https://your-host.example.com:22225/v1"
+    }
+}
+
+@Serializable
 @SerialName(ProviderTypes.CUSTOM)
 data class CustomProviderSetting(
     override val id: String,
@@ -178,6 +214,7 @@ internal val ProviderSetting.runtimeProviderType: String
     get() = when (this) {
         is AnthropicProviderSetting -> ProviderTypes.ANTHROPIC
         is GeminiProviderSetting -> ProviderTypes.GEMINI
+        is AntigravityAcpProviderSetting -> ProviderTypes.ANTIGRAVITY_ACP
         is OpenAiCompatibleProviderSetting,
         is CustomProviderSetting -> ProviderTypes.OPENAI_COMPATIBLE
     }
@@ -197,6 +234,7 @@ internal fun ProviderSetting.withModels(models: List<Model>): ProviderSetting =
         is OpenAiCompatibleProviderSetting -> copy(models = models)
         is AnthropicProviderSetting -> copy(models = models)
         is GeminiProviderSetting -> copy(models = models)
+        is AntigravityAcpProviderSetting -> copy(models = models)
         is CustomProviderSetting -> copy(models = models)
     }
 
@@ -205,6 +243,7 @@ internal fun ProviderSetting.withSortOrder(sortOrder: Int): ProviderSetting =
         is OpenAiCompatibleProviderSetting -> copy(sortOrder = sortOrder)
         is AnthropicProviderSetting -> copy(sortOrder = sortOrder)
         is GeminiProviderSetting -> copy(sortOrder = sortOrder)
+        is AntigravityAcpProviderSetting -> copy(sortOrder = sortOrder)
         is CustomProviderSetting -> copy(sortOrder = sortOrder)
     }
 
@@ -213,6 +252,7 @@ internal fun ProviderSetting.withId(id: String): ProviderSetting =
         is OpenAiCompatibleProviderSetting -> copy(id = id)
         is AnthropicProviderSetting -> copy(id = id)
         is GeminiProviderSetting -> copy(id = id)
+        is AntigravityAcpProviderSetting -> copy(id = id)
         is CustomProviderSetting -> copy(id = id)
     }
 
@@ -221,6 +261,7 @@ internal fun ProviderSetting.withApiKey(apiKey: String): ProviderSetting =
         is OpenAiCompatibleProviderSetting -> copy(apiKey = apiKey)
         is AnthropicProviderSetting -> copy(apiKey = apiKey)
         is GeminiProviderSetting -> copy(apiKey = apiKey)
+        is AntigravityAcpProviderSetting -> copy(apiKey = apiKey)
         is CustomProviderSetting -> copy(apiKey = apiKey)
     }
 

@@ -11,7 +11,9 @@ import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
+import io.github.mangi.eta.agent.model.provider.acp.AntigravityAcpSessionRunner
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
+import io.github.mangi.eta.data.model.AntigravityAcpMode
 import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.GeminiEndpointMode
@@ -244,6 +246,37 @@ internal object AgentModelClient {
             }
             return publishedTools
         }
+        val guardedToolExecutor = AgentModelClient.ToolExecutor { call ->
+            val unavailable = AgentToolRequirements.find(call.name)?.let {
+                val args = runCatching { JSONObject(call.argumentsJson.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
+                capabilitiesProvider().unavailableCode(call.name, args)
+            }
+            if (unavailable == null) {
+                toolExecutor.execute(call)
+            } else {
+                ToolResult(
+                    JSONObject().put("ok", false).put("code", unavailable)
+                        .put("message", "该工具当前不可用（$unavailable），本次未执行").toString(),
+                )
+            }
+        }
+        if (config.providerType == ProviderTypes.ANTIGRAVITY_ACP && !compactOnly && !rewriteReply) {
+            val initialUser = messages.last() as AgentMessage.User
+            return AntigravityAcpSessionRunner(
+                config = config,
+                sessionId = sessionId,
+                systemMessages = initialSystemMessages,
+                history = history,
+                initialUserMessage = initialUser,
+                tools = tools,
+                toolExecutor = guardedToolExecutor,
+                runController = runController,
+                traceFormatter = traceFormatter,
+                initialSupplementIndex = initialSupplementIndex,
+                onTranscript = onTranscript,
+                onEvent = onEvent,
+            ).run()
+        }
         val loop = AgentLoop(
             transcript = transcript,
             systemCount = systemCount,
@@ -257,20 +290,7 @@ internal object AgentModelClient {
             provider = provider,
             // 目录在运行内只增不减，可见不再等于可用：执行前用同一规则复核，
             // 中途失去的能力返回与目录过滤一致的错误码，而不是让底层接口给出含糊的失败。
-            toolExecutor = AgentModelClient.ToolExecutor { call ->
-                val unavailable = AgentToolRequirements.find(call.name)?.let {
-                    val args = runCatching { JSONObject(call.argumentsJson.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
-                    capabilitiesProvider().unavailableCode(call.name, args)
-                }
-                if (unavailable == null) {
-                    toolExecutor.execute(call)
-                } else {
-                    ToolResult(
-                        JSONObject().put("ok", false).put("code", unavailable)
-                            .put("message", "该工具当前不可用（$unavailable），本次未执行").toString(),
-                    )
-                }
-            },
+            toolExecutor = guardedToolExecutor,
             runController = runController,
             traceFormatter = traceFormatter,
             onEvent = onEvent,
@@ -391,6 +411,7 @@ internal object AgentModelClient {
         val anthropicVersion: String = AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,
         val openAiEndpointMode: String = OpenAiEndpointMode.CHAT_COMPLETIONS,
         val geminiEndpointMode: String = GeminiEndpointMode.AI_STUDIO,
+        val acpAgentMode: String = AntigravityAcpMode.HYBRID,
         val vertexProject: String = "",
         val vertexLocation: String = GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
         val hostedWebSearchEnabled: Boolean = false,

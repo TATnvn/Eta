@@ -4,6 +4,7 @@ import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.ProviderTypes
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.provider.ProviderConnectionProfile
+import io.github.mangi.eta.agent.model.provider.acp.AntigravityAcpProvider
 import io.github.mangi.eta.agent.model.provider.anthropic.AnthropicMessagesProvider
 import io.github.mangi.eta.agent.model.provider.gemini.GeminiGenerateContentProvider
 import io.github.mangi.eta.agent.model.provider.gemini.GeminiInteractionsProvider
@@ -31,6 +32,7 @@ internal object ProviderClientFactory {
                 GeminiEndpointMode.GENERATE_CONTENT -> GeminiGenerateContentProvider
                 else -> GeminiInteractionsProvider
             }
+            ProviderTypes.ANTIGRAVITY_ACP -> AntigravityAcpProvider
             else -> error("不支持的 Provider 协议类型：${config.providerType}")
         }
     }

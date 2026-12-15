@@ -86,6 +86,8 @@
   <string name="provider_i18n_protocol_gemini_summary">新版协议</string>
   <string name="provider_i18n_protocol_gemini_generate_summary">传统协议</string>
   <string name="provider_i18n_protocol_vertex_summary">企业云平台</string>
+  <string name="provider_i18n_protocol_acp_hybrid_summary">电脑 ACP 协同手机工具（支持完整电脑与手机控制）</string>
+  <string name="provider_i18n_protocol_acp_mobile_only_summary">电脑 ACP 仅调用手机工具（剥离电脑端提示词更省 Token）</string>
   <string name="provider_i18n_base_url_example">示例：%1$s</string>
   <string name="provider_i18n_multi_protocol">多协议</string>
   <string name="provider_i18n_model_protocol_title">接口协议</string>
