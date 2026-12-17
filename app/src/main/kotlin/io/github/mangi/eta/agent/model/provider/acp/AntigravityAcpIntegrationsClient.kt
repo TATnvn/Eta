@@ -136,7 +136,7 @@ internal data class AcpArmorInboxResult(
 /**
  * Antigravity ACP 电脑网关扩展控制客户端。
  *
- * 与 `eta-acp-bridge` 的 `/v1/integrations/state`、`/v1/armor/*`、`/v1/bili/config` 通信，
+ * 与 `eta-acp-bridge` 的 `/v1/integrations/state`、`/v1/armor/...`、`/v1/bili/config` 通信，
  * 用于在手机端实时查看与控制本机 AntiGravity Armor 与 billion-context 上下文压缩插件。
  */
 internal object AntigravityAcpIntegrationsClient {
