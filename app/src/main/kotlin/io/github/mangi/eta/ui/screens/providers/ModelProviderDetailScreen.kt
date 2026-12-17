@@ -59,7 +59,9 @@ import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
-import io.github.mangi.eta.ui.components.chat.AcpProviderExtensionsCardContent
+import io.github.mangi.eta.ui.components.chat.AcpProviderArmorCardContent
+import io.github.mangi.eta.ui.components.chat.AcpProviderBiliCardContent
+import io.github.mangi.eta.ui.components.chat.rememberAcpProviderExtensionsState
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
@@ -452,11 +454,20 @@ private fun ProviderConfigTab(
                     draft.toProvider(provider) as? AntigravityAcpProviderSetting
                 }
                 if (acpProvider != null) {
-                    ProviderSection(title = stringResource(R.string.acp_ext_provider_section)) {
-                        AcpProviderExtensionsCardContent(
-                            provider = acpProvider,
-                            enabled = !isWorking && !loginState.isBusy,
-                        )
+                    val extensionsHolder = rememberAcpProviderExtensionsState(acpProvider)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ProviderSection(title = stringResource(R.string.acp_ext_provider_armor_section)) {
+                            AcpProviderArmorCardContent(
+                                holder = extensionsHolder,
+                                enabled = !isWorking && !loginState.isBusy,
+                            )
+                        }
+                        ProviderSection(title = stringResource(R.string.acp_ext_provider_bili_section)) {
+                            AcpProviderBiliCardContent(
+                                holder = extensionsHolder,
+                                enabled = !isWorking && !loginState.isBusy,
+                            )
+                        }
                     }
                 }
             }

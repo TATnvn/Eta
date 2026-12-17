@@ -26,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -60,6 +59,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
@@ -71,10 +71,13 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Compress
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.StatusError
+import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -415,63 +418,178 @@ internal fun ContextUsageStatsPopoverPopup(
                 }
             }
 
-            val acpBili = LocalAcpSessionIntegrations.current?.state?.bili
-            if (acpBili != null && acpBili.online) {
+            val acpIntegrations = LocalAcpSessionIntegrations.current
+            val acpBili = acpIntegrations?.state?.bili
+            if (acpIntegrations != null && acpBili != null && acpBili.configured) {
                 Spacer(Modifier.height(14.dp))
-                StatsSectionHeaderPainter(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Compress),
-                    title = "billion-context",
-                    value = acpBili.version?.let { "v$it" },
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Compress),
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = if (acpBili.online && acpBili.compressionEnabled) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
+                    )
+                    Text(
+                        text = "billion-context",
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val versionOrOffline = when {
+                        !acpBili.online -> stringResource(R.string.acp_ext_status_offline)
+                        !acpBili.version.isNullOrBlank() -> "v${acpBili.version}"
+                        else -> null
+                    }
+                    if (!versionOrOffline.isNullOrBlank()) {
+                        Text(
+                            text = versionOrOffline,
+                            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.5.sp),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                enabled = !acpIntegrations.isLoading,
+                                role = Role.Button,
+                                onClick = acpIntegrations::refresh,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                            contentDescription = stringResource(R.string.acp_ext_action_refresh),
+                            modifier = Modifier.size(13.dp),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
                 StatsSectionDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatsDetailRow(
-                        label = stringResource(R.string.acp_ext_bili_popover_mode),
-                        value = stringResource(
-                            if (acpBili.compressionEnabled) {
-                                R.string.acp_ext_bili_popover_mode_active
-                            } else {
-                                R.string.acp_ext_bili_popover_mode_passthrough
-                            },
-                        ),
-                    )
-                    val biliSession = acpBili.session
-                    if (biliSession != null) {
-                        val saved = biliSession.tokensSaved.coerceAtLeast(biliSession.netSaved)
-                        if (saved > 0L) {
-                            StatsDetailRow(
-                                label = stringResource(R.string.acp_ext_bili_stat_saved),
-                                value = "${formatCompactTokens(saved)} tok",
+                    if (acpBili.online) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.acp_ext_bili_enable_title),
+                                    style = MiuixTheme.textStyles.footnote1.copy(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (acpBili.compressionEnabled) {
+                                            R.string.acp_ext_bili_popover_mode_active
+                                        } else {
+                                            R.string.acp_ext_bili_popover_mode_passthrough
+                                        },
+                                    ),
+                                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
+                                    color = if (acpBili.compressionEnabled) {
+                                        StatusSuccess
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    },
+                                    maxLines = 1,
+                                )
+                            }
+                            Switch(
+                                checked = acpBili.compressionEnabled,
+                                onCheckedChange = acpIntegrations::setBiliCompression,
+                                enabled = !acpIntegrations.isMutating,
                             )
                         }
-                        if (biliSession.blocks > 0 || biliSession.foldCount > 0) {
-                            StatsDetailRow(
-                                label = stringResource(R.string.acp_ext_bili_stat_blocks),
-                                value = stringResource(
-                                    R.string.acp_ext_bili_stat_blocks_value,
-                                    biliSession.activeBlocks,
-                                    biliSession.archivedBlocks,
-                                    biliSession.foldCount,
-                                ),
-                            )
-                        }
-                        if (biliSession.inputTokens > 0L) {
-                            StatsDetailRow(
-                                label = stringResource(R.string.acp_ext_bili_stat_cache_hit),
-                                value = String.format(Locale.US, "%.1f%%", biliSession.cacheHitPct),
-                            )
+
+                        val biliSession = acpBili.session
+                        if (biliSession != null) {
+                            val saved = biliSession.tokensSaved.coerceAtLeast(biliSession.netSaved)
+                            if (saved > 0L) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.acp_ext_bili_stat_saved),
+                                    value = "${formatCompactTokens(saved)} tok",
+                                )
+                            }
+                            if (biliSession.blocks > 0 || biliSession.foldCount > 0) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.acp_ext_bili_stat_blocks),
+                                    value = stringResource(
+                                        R.string.acp_ext_bili_stat_blocks_value,
+                                        biliSession.activeBlocks,
+                                        biliSession.archivedBlocks,
+                                        biliSession.foldCount,
+                                    ),
+                                )
+                            }
+                            if (biliSession.inputTokens > 0L) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.acp_ext_bili_stat_cache_hit),
+                                    value = String.format(Locale.US, "%.1f%%", biliSession.cacheHitPct),
+                                )
+                            }
+                        } else {
+                            acpBili.global?.let { global ->
+                                StatsDetailRow(
+                                    label = stringResource(R.string.acp_ext_bili_stat_global_saved),
+                                    value = "${formatCompactTokens(global.netSavedTotal)} tok",
+                                )
+                                if (global.foldsTotal > 0L) {
+                                    StatsDetailRow(
+                                        label = stringResource(R.string.acp_ext_bili_stat_folds),
+                                        value = global.foldsTotal.toString(),
+                                    )
+                                }
+                                StatsDetailRow(
+                                    label = stringResource(R.string.acp_ext_bili_stat_cache_hit),
+                                    value = String.format(Locale.US, "%.1f%%", global.hitPct),
+                                )
+                                if (global.estimatedUsdSaved > 0.0) {
+                                    StatsDetailRow(
+                                        label = stringResource(R.string.acp_ext_bili_stat_usd),
+                                        value = String.format(Locale.US, "$%.2f", global.estimatedUsdSaved),
+                                    )
+                                }
+                            }
                         }
                     } else {
-                        acpBili.global?.let { global ->
-                            StatsDetailRow(
-                                label = stringResource(R.string.acp_ext_bili_stat_global_saved),
-                                value = "${formatCompactTokens(global.netSavedTotal)} tok",
-                            )
-                            StatsDetailRow(
-                                label = stringResource(R.string.acp_ext_bili_stat_cache_hit),
-                                value = String.format(Locale.US, "%.1f%%", global.hitPct),
-                            )
-                        }
+                        Text(
+                            text = acpBili.error ?: stringResource(R.string.acp_ext_bili_offline_hint),
+                            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.5.sp),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    acpIntegrations.error?.let { errMsg ->
+                        Text(
+                            text = errMsg,
+                            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
+                            color = StatusError,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -575,58 +693,6 @@ private fun StatsSectionHeader(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = primaryColor,
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = primaryColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (!value.isNullOrBlank()) {
-            Spacer(Modifier.width(16.dp))
-            Text(
-                text = value,
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = primaryColor,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatsSectionHeaderPainter(
-    painter: Painter,
-    title: String,
-    value: String?,
-) {
-    val primaryColor = MiuixTheme.colorScheme.onSurface
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f, fill = false),
-        ) {
-            Icon(
-                painter = painter,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = primaryColor,

@@ -25,7 +25,7 @@ internal data class AcpArmorMode(
     val rewrite: Boolean = false,
     val splitForkSummary: Boolean = true,
     val trimGuidelines: Boolean = true,
-    val toolInput: Boolean = true,
+    val toolInput: Boolean = false,
 )
 
 @Immutable
@@ -245,6 +245,7 @@ internal object AntigravityAcpIntegrationsClient {
             require(trimmedText.isNotEmpty()) { "工具输入内容不能为空" }
             val payload = JSONObject().apply {
                 put("text", trimmedText)
+                etaSessionId?.trim()?.takeIf(String::isNotEmpty)?.let { put("etaSessionId", it) }
                 hint?.trim()?.takeIf(String::isNotEmpty)?.let { put("hint", it) }
             }
             val request = Request.Builder()
@@ -370,7 +371,7 @@ internal object AntigravityAcpIntegrationsClient {
         rewrite = obj.optBoolean("rewrite", false),
         splitForkSummary = obj.optBoolean("splitForkSummary", true),
         trimGuidelines = obj.optBoolean("trimGuidelines", true),
-        toolInput = obj.optBoolean("toolInput", true),
+        toolInput = obj.optBoolean("toolInput", false),
     )
 
     private fun parseBiliState(obj: JSONObject): AcpBiliState = AcpBiliState(

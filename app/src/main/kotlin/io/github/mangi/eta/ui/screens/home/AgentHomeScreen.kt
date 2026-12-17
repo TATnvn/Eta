@@ -77,7 +77,6 @@ internal fun AgentHomeScreen(
                 provider = activeAcpProvider,
                 conversationId = conversationKey,
                 isStreaming = state.isStreaming,
-                onSubmitPrompt = { prompt -> onAction(AgentHomeAction.SubmitMessage(prompt)) },
             )
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),

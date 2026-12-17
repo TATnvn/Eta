@@ -9,11 +9,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -23,9 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -72,21 +70,17 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Compress
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Reset
-import top.yukonga.miuix.kmp.icon.symbol.Router
 import top.yukonga.miuix.kmp.icon.symbol.Security2
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -95,17 +89,15 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 当前对话绑定的 Antigravity ACP 电脑网关扩展控制器（Armor + billion-context）。
- *
- * 仅在当前选中供应商为 [AntigravityAcpProviderSetting] 时非空；
- * 通过 [LocalAcpSessionIntegrations] 向下提供给底部输入栏胶囊与上下文统计气泡。
+ * 当前对话绑定的 Antigravity ACP 电脑网关扩展控制器（Armor 与 billion-context 状态解耦消费）：
+ * - Armor 胶囊与抽屉仅消费 `armor` 分支；
+ * - 对话框原生上下文气泡（`ContextUsageStatsPopoverPopup`）仅消费 `bili` 分支。
  */
 @Stable
 internal class AcpSessionIntegrationsController(
     val provider: AntigravityAcpProviderSetting,
     val conversationId: String?,
     private val scope: CoroutineScope,
-    private val onSubmitPrompt: (String) -> Unit,
 ) {
     var state by mutableStateOf<AcpIntegrationsState?>(null)
         private set
@@ -124,6 +116,12 @@ internal class AcpSessionIntegrationsController(
 
     val isConfigured: Boolean
         get() = ProviderUrls.isValidHttpBaseUrl(ProviderUrls.normalizeBaseUrl(provider.baseUrl))
+
+    val isArmorActive: Boolean
+        get() = state?.armor?.let { it.online && it.activeMode.enabled } == true
+
+    val isArmorToolInputActive: Boolean
+        get() = state?.armor?.let { it.online && it.activeMode.enabled && it.activeMode.toolInput } == true
 
     fun refresh() {
         if (!isConfigured || isLoading) return
@@ -231,32 +229,6 @@ internal class AcpSessionIntegrationsController(
             isMutating = false
         }
     }
-
-    fun sendViaArmorInbox(
-        text: String,
-        onDelivered: () -> Unit,
-    ) {
-        val trimmed = text.trim()
-        if (!isConfigured || isMutating || trimmed.isEmpty()) return
-        scope.launch {
-            isMutating = true
-            AntigravityAcpIntegrationsClient.writeArmorInbox(
-                provider = provider,
-                text = trimmed,
-                hint = conversationId,
-                etaSessionId = conversationId,
-            )
-                .onSuccess { inbox ->
-                    error = null
-                    onDelivered()
-                    onSubmitPrompt(inbox.prompt)
-                }
-                .onFailure {
-                    error = it.message ?: it.javaClass.simpleName
-                }
-            isMutating = false
-        }
-    }
 }
 
 internal val LocalAcpSessionIntegrations =
@@ -267,7 +239,6 @@ internal fun rememberAcpSessionIntegrations(
     provider: AntigravityAcpProviderSetting?,
     conversationId: String?,
     isStreaming: Boolean,
-    onSubmitPrompt: (String) -> Unit,
 ): AcpSessionIntegrationsController? {
     val scope = rememberCoroutineScope()
     val controller = remember(
@@ -281,7 +252,6 @@ internal fun rememberAcpSessionIntegrations(
                 provider = it,
                 conversationId = conversationId,
                 scope = scope,
-                onSubmitPrompt = onSubmitPrompt,
             )
         }
     }
@@ -302,79 +272,66 @@ internal fun rememberAcpSessionIntegrations(
 }
 
 /**
- * 底部输入框操作栏的 ACP 网关扩展胶囊按钮：
- * 视觉参数与 [ThinkingEffortChip] 完全对齐（30dp 高度、CircleShape、0.5dp 描边、glassPress 触感）。
+ * 底部输入栏左侧的纯 Armor 状态胶囊（与上下文压缩彻底分离）：
+ * - 视觉规范与 [ThinkingEffortChip] 完全对齐（30dp 高度、CircleShape、0.5dp 描边、glassPress 触感）。
+ * - 当开启「默认以工具消息发送」时显示 `Armor · 工具`，直观提示当前主输入框将走工具消息通道。
  */
 @Composable
-internal fun AcpGatewayPillChip(
+internal fun AcpArmorPillChip(
     controller: AcpSessionIntegrationsController,
-    isStreaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val isDark = colors.background.luminance() < 0.5f
     val haptic = LocalHapticFeedback.current
-    val state = controller.state
-    val armorOnline = state?.armor?.online == true
-    val armorActive = armorOnline && state?.armor?.activeMode?.enabled == true
-    val biliOnline = state?.bili?.online == true
-    val biliActive = biliOnline && state?.bili?.compressionEnabled == true
-    val anyActive = armorActive || biliActive
-
+    val interactionSource = remember { MutableInteractionSource() }
     var showSheet by remember { mutableStateOf(false) }
 
-    val ink = colors.onSurface.copy(alpha = 1f)
-    val contentColor by animateColorAsState(
+    val armor = controller.state?.armor
+    val armorOnline = armor?.online == true
+    val armorActive = controller.isArmorActive
+    val toolInputActive = controller.isArmorToolInputActive
+
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val containerColor by animateColorAsState(
         targetValue = when {
-            armorActive -> colors.primary
-            biliActive -> colors.primary.copy(alpha = if (isDark) 0.88f else 0.84f)
-            else -> ink.copy(alpha = if (isDark) 0.58f else 0.54f)
+            armorActive -> MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.11f)
+            armorOnline -> MiuixTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isDark) 0.55f else 0.65f)
+            else -> Color.Transparent
         },
-        animationSpec = tween(durationMillis = 160),
-        label = "acp_chip_content",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (anyActive) {
-            colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
-        } else {
-            ink.copy(alpha = if (isDark) 0.06f else 0.038f)
-        },
-        animationSpec = tween(durationMillis = 160),
-        label = "acp_chip_bg",
+        animationSpec = tween(160),
+        label = "armor_pill_bg",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (anyActive) {
-            colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
-        } else {
-            ink.copy(alpha = if (isDark) 0.10f else 0.065f)
+        targetValue = when {
+            armorActive -> MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.42f else 0.30f)
+            else -> MiuixTheme.colorScheme.outline.copy(alpha = if (isDark) 0.50f else 0.42f)
         },
-        animationSpec = tween(durationMillis = 160),
-        label = "acp_chip_border",
+        animationSpec = tween(160),
+        label = "armor_pill_border",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            armorActive -> MiuixTheme.colorScheme.primary
+            armorOnline -> MiuixTheme.colorScheme.onSurface
+            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        },
+        animationSpec = tween(160),
+        label = "armor_pill_content",
     )
 
-    val chipLabel = when {
-        state == null -> stringResource(R.string.acp_ext_chip_offline)
-        armorActive -> stringResource(R.string.acp_ext_chip_armor)
-        biliActive -> stringResource(R.string.acp_ext_chip_bili)
-        armorOnline || biliOnline -> stringResource(R.string.acp_ext_chip_direct)
-        else -> stringResource(R.string.acp_ext_chip_offline)
-    }
-    val chipIcon = if (armorActive || !biliActive) {
-        MiuixIcons.Symbol.Security2
+    val label = if (toolInputActive) {
+        stringResource(R.string.acp_ext_pill_armor_tool)
     } else {
-        MiuixIcons.Symbol.Compress
+        stringResource(R.string.acp_ext_pill_armor)
     }
-    val desc = stringResource(R.string.acp_ext_chip_desc)
-    val interactionSource = remember { MutableInteractionSource() }
+    val accessibilityLabel = stringResource(R.string.acp_ext_armor_pill_a11y, label)
 
     Row(
-        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .heightIn(min = 30.dp)
+            .height(30.dp)
+            .glassPress(interactionSource = interactionSource)
             .clip(CircleShape)
-            .background(bgColor, CircleShape)
+            .background(containerColor, CircleShape)
             .border(0.5.dp, borderColor, CircleShape)
-            .glassPress(interactionSource, enabled = true)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -385,358 +342,365 @@ internal fun AcpGatewayPillChip(
                     showSheet = true
                 },
             )
-            .semantics { contentDescription = desc }
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .semantics { contentDescription = accessibilityLabel }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            painter = rememberSymbolPainter(chipIcon),
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Security2),
             contentDescription = null,
-            modifier = Modifier.size(14.5.dp),
+            modifier = Modifier.size(14.dp),
             tint = contentColor,
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
-            text = chipLabel,
+            text = label,
             style = MiuixTheme.textStyles.footnote1.copy(
-                fontSize = 12.5.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                fontWeight = if (armorActive) FontWeight.Medium else FontWeight.Normal,
             ),
             color = contentColor,
             maxLines = 1,
-            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
-        if (armorActive && biliActive) {
-            Spacer(modifier = Modifier.width(4.dp))
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(StatusSuccess, CircleShape),
-            )
-        }
     }
 
-    AcpIntegrationsBottomSheet(
+    AcpArmorBottomSheet(
         show = showSheet,
         controller = controller,
-        isStreaming = isStreaming,
         onDismiss = { showSheet = false },
     )
 }
 
 /**
- * 原生 Miuix Liquid Glass 底部抽屉：
- * 统一承载 AntiGravity Armor 开关、一次性信箱投递与 billion-context 压缩控制及统计。
+ * 独立纯净的 AntiGravity Armor 底部控制抽屉（Miuix Liquid Glass）：
+ * - 视觉分层清晰：顶部精简状态栏 → 作用域切换 → 核心开关（总开关 + 默认工具消息发送）→ 整形规则 → 运行状态统计。
+ * - 不混入 billion-context（上下文压缩归属输入框右侧原生上下文组件）。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AcpIntegrationsBottomSheet(
+internal fun AcpArmorBottomSheet(
     show: Boolean,
     controller: AcpSessionIntegrationsController,
-    isStreaming: Boolean,
     onDismiss: () -> Unit,
 ) {
     val state = controller.state
+    val armor = state?.armor
     var scopeTab by rememberSaveable(controller.conversationId) {
         mutableIntStateOf(if (controller.canUseSessionScope) 0 else 1)
     }
     val sessionScoped = scopeTab == 0 && controller.canUseSessionScope
-    val inboxState = rememberTextFieldState()
 
+    val backdrop = currentGlassOverlayBackdrop()
+    val appearance = LocalAppearanceSettings.current
     val density = LocalDensity.current
-    val maxSheetHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.80f
+    val maxSheetHeight = with(density) { (LocalWindowInfo.current.containerSize.height * 0.84f).toDp() }
+    val colors = MiuixTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
+
+    val armorOnline = armor?.online == true
+    val displayedMode: AcpArmorMode = remember(armor, sessionScoped) {
+        when {
+            armor == null -> AcpArmorMode()
+            sessionScoped -> armor.activeMode
+            else -> armor.globalMode ?: armor.activeMode
+        }
+    }
+    val controlsEnabled = armorOnline && !controller.isMutating
+    val statusDotColor = when {
+        armor == null -> StatusIdle
+        !armor.online -> StatusError
+        armor.activeMode.enabled -> StatusSuccess
+        else -> StatusWarning
+    }
+    val statusText = when {
+        controller.isLoading && state == null -> stringResource(R.string.acp_ext_loading)
+        armor == null || !armor.online -> stringResource(R.string.acp_ext_armor_status_offline)
+        armor.activeMode.enabled && armor.activeMode.toolInput ->
+            stringResource(R.string.acp_ext_armor_status_active_tool)
+        armor.activeMode.enabled -> stringResource(R.string.acp_ext_armor_status_active)
+        else -> stringResource(R.string.acp_ext_armor_status_paused)
+    }
 
     GlassBottomSheet(
         show = show,
-        backdrop = currentGlassOverlayBackdrop(),
-        progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
-        title = stringResource(R.string.acp_ext_sheet_title),
-        insideMargin = DpSize(0.dp, 0.dp),
-        headerBottomContent = {
-            AcpIntegrationsSheetHeader(
-                state = state,
-                isLoading = controller.isLoading,
-                error = controller.error,
-                onRefresh = controller::refresh,
-            )
-        },
+        backdrop = backdrop,
         onDismissRequest = onDismiss,
-    ) { innerPadding ->
-        val scrollState = rememberScrollState()
+        title = stringResource(R.string.acp_ext_armor_sheet_title),
+        titleAlignment = Alignment.Start,
+        insideMargin = DpSize(16.dp, 0.dp),
+        blurRadius = appearance.glassBlurRadiusDp.dp,
+        showOverlayScrim = appearance.dialogScrimEnabled,
+        headerBottomContent = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(statusDotColor, CircleShape),
+                    )
+                    Text(
+                        text = statusText,
+                        style = MiuixTheme.textStyles.footnote1.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (armor?.hasSessionOverride == true && controller.canUseSessionScope) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f),
+                                    CircleShape,
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.acp_ext_armor_override_tag),
+                                style = MiuixTheme.textStyles.footnote1.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = colors.primary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = controller::refresh,
+                        enabled = !controller.isLoading,
+                        minWidth = 30.dp,
+                        minHeight = 30.dp,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                            contentDescription = stringResource(R.string.acp_ext_action_refresh),
+                            modifier = Modifier.size(16.dp),
+                            tint = colors.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                controller.error?.let { errMsg ->
+                    Text(
+                        text = errMsg,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = StatusError,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .verticalScroll(scrollState)
-                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(bottom = 24.dp),
+                .padding(top = 6.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Section 1: AntiGravity Armor
-            SmallTitle(text = stringResource(R.string.acp_ext_armor_section))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-            ) {
-                val armor = state?.armor
-                val armorOnline = armor?.online == true
-                val displayedMode: AcpArmorMode = if (sessionScoped) {
-                    armor?.effectiveMode ?: armor?.globalMode ?: AcpArmorMode()
-                } else {
-                    armor?.globalMode ?: AcpArmorMode()
-                }
-                val controlsEnabled = armorOnline && !controller.isMutating
-
-                if (controller.canUseSessionScope) {
-                    AcpScopeSegmentToggle(
-                        selectedIndex = scopeTab,
-                        labels = listOf(
-                            stringResource(R.string.acp_ext_armor_scope_session),
-                            stringResource(R.string.acp_ext_armor_scope_global),
-                        ),
-                        onSelect = { scopeTab = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
-                    )
-                }
-
-                val enableSummary = when {
-                    !armorOnline -> armor?.error ?: stringResource(R.string.acp_ext_status_offline)
-                    sessionScoped && armor.hasSessionOverride ->
-                        stringResource(R.string.acp_ext_armor_enable_summary_override)
-                    sessionScoped ->
-                        stringResource(R.string.acp_ext_armor_enable_summary_inherit)
-                    else ->
-                        stringResource(R.string.acp_ext_armor_enable_summary_global)
-                }
-
-                SwitchPreference(
-                    title = stringResource(R.string.acp_ext_armor_enable_title),
-                    summary = enableSummary,
-                    checked = displayedMode.enabled,
-                    enabled = controlsEnabled,
-                    onCheckedChange = { checked ->
-                        controller.updateArmorMode(sessionScoped = sessionScoped, enabled = checked)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.acp_ext_armor_inject_title),
-                    summary = stringResource(R.string.acp_ext_armor_inject_summary),
-                    checked = displayedMode.inject,
-                    enabled = controlsEnabled,
-                    onCheckedChange = { checked ->
-                        controller.updateArmorMode(sessionScoped = sessionScoped, inject = checked)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.acp_ext_armor_policy_title),
-                    summary = stringResource(R.string.acp_ext_armor_policy_summary),
-                    checked = displayedMode.policy,
-                    enabled = controlsEnabled,
-                    onCheckedChange = { checked ->
-                        controller.updateArmorMode(sessionScoped = sessionScoped, policy = checked)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.acp_ext_armor_rewrite_title),
-                    summary = stringResource(R.string.acp_ext_armor_rewrite_summary),
-                    checked = displayedMode.rewrite,
-                    enabled = controlsEnabled,
-                    onCheckedChange = { checked ->
-                        controller.updateArmorMode(sessionScoped = sessionScoped, rewrite = checked)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.acp_ext_armor_split_fork_title),
-                    summary = stringResource(R.string.acp_ext_armor_split_fork_summary),
-                    checked = displayedMode.splitForkSummary,
-                    enabled = controlsEnabled,
-                    onCheckedChange = { checked ->
-                        controller.updateArmorMode(sessionScoped = sessionScoped, splitForkSummary = checked)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.acp_ext_armor_trim_title),
-                    summary = stringResource(R.string.acp_ext_armor_trim_summary),
-                    checked = displayedMode.trimGuidelines,
-                    enabled = controlsEnabled,
-                    onCheckedChange = { checked ->
-                        controller.updateArmorMode(sessionScoped = sessionScoped, trimGuidelines = checked)
-                    },
-                )
-                SwitchPreference(
-                    title = stringResource(R.string.acp_ext_armor_tool_input_title),
-                    summary = stringResource(R.string.acp_ext_armor_tool_input_summary),
-                    checked = displayedMode.toolInput,
-                    enabled = controlsEnabled,
-                    onCheckedChange = { checked ->
-                        controller.updateArmorMode(sessionScoped = sessionScoped, toolInput = checked)
-                    },
-                )
-
-                if (sessionScoped && armor?.hasSessionOverride == true) {
-                    BasicComponent(
-                        title = stringResource(R.string.acp_ext_armor_clear_override),
-                        summary = stringResource(R.string.acp_ext_armor_clear_override_summary),
-                        enabled = controlsEnabled,
-                        startAction = {
-                            Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Reset),
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .padding(end = 12.dp)
-                                    .size(20.dp),
-                                tint = MiuixTheme.colorScheme.primary,
-                            )
-                        },
-                        onClick = controller::clearArmorSessionOverride,
-                    )
-                }
-
-                armor?.stats?.let { stats ->
-                    AcpMetricGridRow(
-                        items = listOf(
-                            stringResource(R.string.acp_ext_armor_stat_requests) to formatCompactCount(stats.requests),
-                            stringResource(R.string.acp_ext_armor_stat_shaped) to formatCompactCount(stats.shaped),
-                            stringResource(R.string.acp_ext_armor_stat_rules) to stats.rules.toString(),
-                            stringResource(R.string.acp_ext_armor_stat_inbox) to stats.inboxCount.toString(),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
-                    )
-                }
-            }
-
-            // Section 2: One-Shot Armor Tool Input Inbox
-            if (state?.armor?.online == true) {
-                Spacer(modifier = Modifier.height(6.dp))
-                SmallTitle(text = stringResource(R.string.acp_ext_inbox_section))
+            if (!armorOnline && state != null) {
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        TextField(
-                            state = inboxState,
-                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
-                            label = stringResource(R.string.acp_ext_inbox_placeholder),
-                            useLabelAsPlaceholder = true,
-                            enabled = !controller.isMutating && !isStreaming,
-                            modifier = Modifier.fillMaxWidth(),
+                    Text(
+                        text = armor?.error ?: stringResource(R.string.acp_ext_armor_offline_hint),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onSurfaceVariantSummary,
+                    )
+                }
+            } else {
+                // 作用域切换（仅在对话内显示）
+                if (controller.canUseSessionScope) {
+                    ArmorScopeSegmentedControl(
+                        selectedIndex = scopeTab,
+                        onSelect = { scopeTab = it },
+                    )
+                }
+
+                // 卡片 1：核心开关（总开关 + 默认以工具消息发送）
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SwitchPreference(
+                        title = stringResource(R.string.acp_ext_armor_enable_title),
+                        summary = when {
+                            sessionScoped && armor?.hasSessionOverride == true ->
+                                stringResource(R.string.acp_ext_armor_scope_overridden)
+                            sessionScoped ->
+                                stringResource(R.string.acp_ext_armor_scope_following)
+                            else ->
+                                stringResource(R.string.acp_ext_armor_scope_global_summary)
+                        },
+                        checked = displayedMode.enabled,
+                        enabled = controlsEnabled,
+                        onCheckedChange = { checked ->
+                            controller.updateArmorMode(sessionScoped = sessionScoped, enabled = checked)
+                        },
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        thickness = 0.5.dp,
+                        color = colors.dividerLine.copy(alpha = 0.6f),
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.acp_ext_armor_tool_input),
+                        summary = stringResource(R.string.acp_ext_armor_tool_input_summary),
+                        checked = displayedMode.toolInput,
+                        enabled = controlsEnabled,
+                        onCheckedChange = { checked ->
+                            controller.updateArmorMode(sessionScoped = sessionScoped, toolInput = checked)
+                        },
+                    )
+                }
+
+                // 卡片 2：精细整形规则（视觉次级分组，整齐清爽）
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SmallTitle(
+                        text = stringResource(R.string.acp_ext_armor_rules_section),
+                        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        SwitchPreference(
+                            title = stringResource(R.string.acp_ext_armor_inject),
+                            summary = stringResource(R.string.acp_ext_armor_inject_summary),
+                            checked = displayedMode.inject,
+                            enabled = controlsEnabled,
+                            onCheckedChange = { checked ->
+                                controller.updateArmorMode(sessionScoped = sessionScoped, inject = checked)
+                            },
                         )
-                        Text(
-                            text = stringResource(R.string.acp_ext_inbox_hint),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = colors.dividerLine.copy(alpha = 0.5f),
                         )
-                        val canSendInbox = !controller.isMutating &&
-                            !isStreaming &&
-                            inboxState.text.toString().isNotBlank()
-                        TextButton(
-                            text = stringResource(
-                                if (controller.isMutating) R.string.acp_ext_inbox_sending else R.string.acp_ext_inbox_send,
-                            ),
-                            enabled = canSendInbox,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            onClick = {
-                                val text = inboxState.text.toString()
-                                controller.sendViaArmorInbox(text) {
-                                    inboxState.clearText()
-                                    onDismiss()
-                                }
+                        SwitchPreference(
+                            title = stringResource(R.string.acp_ext_armor_policy),
+                            summary = stringResource(R.string.acp_ext_armor_policy_summary),
+                            checked = displayedMode.policy,
+                            enabled = controlsEnabled,
+                            onCheckedChange = { checked ->
+                                controller.updateArmorMode(sessionScoped = sessionScoped, policy = checked)
+                            },
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = colors.dividerLine.copy(alpha = 0.5f),
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.acp_ext_armor_split_fork),
+                            summary = stringResource(R.string.acp_ext_armor_split_fork_summary),
+                            checked = displayedMode.splitForkSummary,
+                            enabled = controlsEnabled,
+                            onCheckedChange = { checked ->
+                                controller.updateArmorMode(sessionScoped = sessionScoped, splitForkSummary = checked)
+                            },
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = colors.dividerLine.copy(alpha = 0.5f),
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.acp_ext_armor_trim_guidelines),
+                            summary = stringResource(R.string.acp_ext_armor_trim_guidelines_summary),
+                            checked = displayedMode.trimGuidelines,
+                            enabled = controlsEnabled,
+                            onCheckedChange = { checked ->
+                                controller.updateArmorMode(sessionScoped = sessionScoped, trimGuidelines = checked)
+                            },
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            thickness = 0.5.dp,
+                            color = colors.dividerLine.copy(alpha = 0.5f),
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.acp_ext_armor_rewrite),
+                            summary = stringResource(R.string.acp_ext_armor_rewrite_summary),
+                            checked = displayedMode.rewrite,
+                            enabled = controlsEnabled,
+                            onCheckedChange = { checked ->
+                                controller.updateArmorMode(sessionScoped = sessionScoped, rewrite = checked)
                             },
                         )
                     }
                 }
-            }
 
-            // Section 3: billion-context Compression
-            Spacer(modifier = Modifier.height(6.dp))
-            SmallTitle(text = stringResource(R.string.acp_ext_bili_section))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-            ) {
-                val bili = state?.bili
-                val biliOnline = bili?.online == true
-                SwitchPreference(
-                    title = stringResource(R.string.acp_ext_bili_enable_title),
-                    summary = when {
-                        !biliOnline -> bili?.error ?: stringResource(R.string.acp_ext_status_offline)
-                        bili.compressionEnabled -> stringResource(R.string.acp_ext_bili_enable_summary_on)
-                        else -> stringResource(R.string.acp_ext_bili_enable_summary_off)
-                    },
-                    checked = bili?.compressionEnabled == true,
-                    enabled = biliOnline && !controller.isMutating,
-                    onCheckedChange = controller::setBiliCompression,
-                )
-
-                bili?.session?.let { session ->
-                    AcpTelemetryBlock(
-                        title = stringResource(R.string.acp_ext_bili_session_title),
-                        rows = buildList {
-                            if (session.contextTokens > 0L || session.contextWindow > 0L) {
-                                val windowText = if (session.contextWindow > 0L) {
-                                    "${formatCompactTokens(session.contextTokens)} / ${formatCompactTokens(session.contextWindow)}"
-                                } else {
-                                    formatCompactTokens(session.contextTokens)
-                                }
-                                add(stringResource(R.string.acp_ext_bili_stat_context) to windowText)
-                            }
-                            add(
-                                stringResource(R.string.acp_ext_bili_stat_saved) to
-                                    "${formatCompactTokens(session.tokensSaved.coerceAtLeast(session.netSaved))} tok",
-                            )
-                            add(
-                                stringResource(R.string.acp_ext_bili_stat_blocks) to
-                                    stringResource(
-                                        R.string.acp_ext_bili_stat_blocks_value,
-                                        session.activeBlocks,
-                                        session.archivedBlocks,
-                                        session.foldCount,
-                                    ),
-                            )
-                            if (session.inputTokens > 0L) {
-                                add(
-                                    stringResource(R.string.acp_ext_bili_stat_cache_hit) to
-                                        String.format(Locale.US, "%.1f%%", session.cacheHitPct),
+                // 恢复跟随全局（仅当当前会话存在独立覆盖时出现）
+                if (sessionScoped && armor?.hasSessionOverride == true) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        BasicComponent(
+                            title = stringResource(R.string.acp_ext_armor_clear_override),
+                            summary = stringResource(R.string.acp_ext_armor_clear_override_summary),
+                            enabled = !controller.isMutating,
+                            startAction = {
+                                Icon(
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Reset),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .padding(end = 12.dp)
+                                        .size(18.dp),
+                                    tint = colors.primary,
                                 )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
-                    )
+                            },
+                            onClick = controller::clearArmorSessionOverride,
+                        )
+                    }
                 }
 
-                bili?.global?.let { global ->
-                    AcpTelemetryBlock(
-                        title = stringResource(R.string.acp_ext_bili_global_title),
-                        rows = listOf(
-                            stringResource(R.string.acp_ext_bili_stat_global_saved) to
-                                "${formatCompactTokens(global.netSavedTotal)} tok",
-                            stringResource(R.string.acp_ext_bili_stat_global_folds) to
-                                "${formatCompactCount(global.foldsTotal)} (${formatCompactCount(global.blocks)})",
-                            stringResource(R.string.acp_ext_bili_stat_cache_hit) to
-                                String.format(Locale.US, "%.1f%%", global.hitPct),
-                            stringResource(R.string.acp_ext_bili_stat_global_usd) to
-                                String.format(Locale.US, "$%.2f", global.savedUsdTotal),
-                        ),
+                // 卡片 3：精简 4 列运行指标条
+                armor?.stats?.let { stats ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SmallTitle(
+                            text = stringResource(R.string.acp_ext_armor_stats_section),
+                            insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            insideMargin = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                        ) {
+                            ArmorMetricsBar(
+                                items = listOf(
+                                    stringResource(R.string.acp_ext_armor_stat_requests) to stats.requests.toString(),
+                                    stringResource(R.string.acp_ext_armor_stat_shaped) to stats.shaped.toString(),
+                                    stringResource(R.string.acp_ext_armor_stat_tool_inputs) to stats.toolInputs.toString(),
+                                    stringResource(R.string.acp_ext_armor_stat_rules) to stats.rules.toString(),
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                // 底部低调单行链路注脚（不抢主体视觉焦点）
+                state?.chain?.takeIf(String::isNotBlank)?.let { chain ->
+                    Text(
+                        text = chain,
+                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.5.sp),
+                        color = colors.onSurfaceVariantSummary.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp),
+                            .padding(top = 2.dp),
                     )
                 }
             }
@@ -744,197 +708,73 @@ internal fun AcpIntegrationsBottomSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AcpIntegrationsSheetHeader(
-    state: AcpIntegrationsState?,
-    isLoading: Boolean,
-    error: String?,
-    onRefresh: () -> Unit,
+private fun ArmorScopeSegmentedControl(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Column(
+    val isDark = colors.surface.luminance() < 0.5f
+    val trackColor = if (isDark) {
+        colors.surfaceContainerHighest.copy(alpha = 0.65f)
+    } else {
+        colors.surfaceContainerHighest.copy(alpha = 0.85f)
+    }
+    val labels = listOf(
+        stringResource(R.string.acp_ext_scope_session),
+        stringResource(R.string.acp_ext_scope_global),
+    )
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            FlowRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                AcpStatusPill(
-                    label = "Armor",
-                    online = state?.armor?.online == true,
-                    active = state?.armor?.online == true && state.armor.activeMode.enabled,
-                )
-                val biliLabel = buildString {
-                    append("billion-context")
-                    state?.bili?.version?.let { append(" v").append(it) }
-                }
-                AcpStatusPill(
-                    label = biliLabel,
-                    online = state?.bili?.online == true,
-                    active = state?.bili?.online == true && state.bili.compressionEnabled,
-                )
-            }
-            IconButton(
-                onClick = onRefresh,
-                enabled = !isLoading,
-            ) {
-                Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
-                    contentDescription = stringResource(R.string.acp_ext_refresh_desc),
-                    modifier = Modifier.size(18.dp),
-                    tint = colors.onSurfaceVariantActions,
-                )
-            }
-        }
-
-        if (!state?.chain.isNullOrBlank()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .squircleSurface(
-                        color = colors.surfaceVariant.copy(alpha = 0.55f),
-                        cornerRadius = 12.dp,
-                    )
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-            ) {
-                Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Router),
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = colors.onSurfaceVariantSummary,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "${stringResource(R.string.acp_ext_chain_label)} · ${state?.chain.orEmpty()}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        if (!error.isNullOrBlank()) {
-            Text(
-                text = error,
-                style = MiuixTheme.textStyles.footnote2,
-                color = StatusError,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AcpStatusPill(
-    label: String,
-    online: Boolean,
-    active: Boolean,
-) {
-    val colors = MiuixTheme.colorScheme
-    val isDark = colors.background.luminance() < 0.5f
-    val dotColor = when {
-        !online -> StatusIdle
-        active -> StatusSuccess
-        else -> StatusWarning
-    }
-    val bgColor = when {
-        !online -> colors.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.70f)
-        active -> StatusSuccess.copy(alpha = if (isDark) 0.16f else 0.11f)
-        else -> StatusWarning.copy(alpha = if (isDark) 0.16f else 0.11f)
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(bgColor, CircleShape)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(dotColor, CircleShape),
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
-            color = colors.onSurface,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun AcpScopeSegmentToggle(
-    selectedIndex: Int,
-    labels: List<String>,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val isDark = colors.background.luminance() < 0.5f
-    Row(
-        modifier = modifier
-            .squircleSurface(
-                color = colors.surfaceVariant.copy(alpha = if (isDark) 0.50f else 0.72f),
-                cornerRadius = 12.dp,
-            )
+            .squircleSurface(color = trackColor, cornerRadius = 14.dp)
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         labels.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val bg by animateColorAsState(
+            val bgColor by animateColorAsState(
                 targetValue = if (selected) colors.surface else Color.Transparent,
                 animationSpec = tween(150),
-                label = "scope_tab_bg",
+                label = "armor_scope_tab_bg",
             )
             val textColor by animateColorAsState(
-                targetValue = if (selected) colors.primary else colors.onSurfaceVariantSummary,
+                targetValue = if (selected) colors.onSurface else colors.onSurfaceVariantSummary,
                 animationSpec = tween(150),
-                label = "scope_tab_text",
+                label = "armor_scope_tab_text",
             )
             Box(
-                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .squircleSurface(color = bg, cornerRadius = 9.dp)
+                    .height(34.dp)
+                    .squircleSurface(color = bgColor, cornerRadius = 11.dp)
                     .then(
                         if (selected) {
                             Modifier.squircleBorder(
                                 width = 0.5.dp,
-                                color = colors.outline.copy(alpha = if (isDark) 0.25f else 0.18f),
-                                cornerRadius = 9.dp,
+                                color = colors.outline.copy(alpha = if (isDark) 0.32f else 0.22f),
+                                cornerRadius = 11.dp,
                             )
                         } else {
                             Modifier
                         },
                     )
-                    .clickable(role = Role.Tab) { onSelect(index) }
-                    .padding(vertical = 7.dp),
+                    .clickable(
+                        role = Role.Tab,
+                        onClick = { onSelect(index) },
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
                     style = MiuixTheme.textStyles.footnote1.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     ),
                     color = textColor,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -942,94 +782,49 @@ private fun AcpScopeSegmentToggle(
 }
 
 @Composable
-private fun AcpMetricGridRow(
+private fun ArmorMetricsBar(
     items: List<Pair<String, String>>,
-    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val isDark = colors.background.luminance() < 0.5f
     Row(
-        modifier = modifier
-            .squircleSurface(
-                color = colors.surfaceVariant.copy(alpha = if (isDark) 0.40f else 0.55f),
-                cornerRadius = 12.dp,
-            )
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        items.forEach { (label, value) ->
+        items.forEachIndexed { index, (label, value) ->
+            if (index > 0) {
+                Box(
+                    modifier = Modifier
+                        .width(0.5.dp)
+                        .fillMaxHeight(0.62f)
+                        .background(colors.dividerLine.copy(alpha = 0.65f)),
+                )
+            }
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(
                     text = value,
-                    style = MiuixTheme.textStyles.footnote1.copy(
+                    style = MiuixTheme.textStyles.body1.copy(
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
                     ),
                     color = colors.onSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = label,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AcpTelemetryBlock(
-    title: String,
-    rows: List<Pair<String, String>>,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val isDark = colors.background.luminance() < 0.5f
-    Column(
-        modifier = modifier
-            .squircleSurface(
-                color = colors.surfaceVariant.copy(alpha = if (isDark) 0.38f else 0.52f),
-                cornerRadius = 12.dp,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Text(
-            text = title,
-            style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.SemiBold),
-            color = colors.onSurfaceVariantSummary,
-        )
-        rows.forEach { (label, value) ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = label,
-                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = value,
-                    style = MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.onSurface,
-                    maxLines = 1,
                 )
             }
         }
@@ -1037,31 +832,34 @@ private fun AcpTelemetryBlock(
 }
 
 /**
- * 供应商详情页中的 Antigravity ACP 电脑网关扩展配置卡（Miuix Card + SwitchPreference + BasicComponent）。
+ * 供应商详情页共享状态控制器：
+ * 让 AntiGravity Armor 与 billion-context 两张独立配置卡共享同一次 `/v1/integrations/state` 请求。
  */
-@Composable
-internal fun AcpProviderExtensionsCardContent(
-    provider: AntigravityAcpProviderSetting,
-    enabled: Boolean,
+@Stable
+internal class AcpProviderExtensionsState(
+    val provider: AntigravityAcpProviderSetting,
+    private val scope: CoroutineScope,
 ) {
-    val scope = rememberCoroutineScope()
-    val validUrl = remember(provider.baseUrl) {
-        ProviderUrls.isValidHttpBaseUrl(ProviderUrls.normalizeBaseUrl(provider.baseUrl))
-    }
-    var state by remember(provider.id, provider.baseUrl, provider.apiKey) {
-        mutableStateOf<AcpIntegrationsState?>(null)
-    }
-    var isLoading by remember { mutableStateOf(false) }
-    var isMutating by remember { mutableStateOf(false) }
-    var error by remember(provider.id, provider.baseUrl, provider.apiKey) {
-        mutableStateOf<String?>(null)
-    }
+    var state by mutableStateOf<AcpIntegrationsState?>(null)
+        private set
 
-    fun reload() {
-        if (!validUrl || isLoading) return
+    var isLoading by mutableStateOf(false)
+        private set
+
+    var isMutating by mutableStateOf(false)
+        private set
+
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    val isValidUrl: Boolean
+        get() = ProviderUrls.isValidHttpBaseUrl(ProviderUrls.normalizeBaseUrl(provider.baseUrl))
+
+    fun refresh() {
+        if (!isValidUrl || isLoading) return
         scope.launch {
             isLoading = true
-            AntigravityAcpIntegrationsClient.fetchState(provider, etaSessionId = null)
+            AntigravityAcpIntegrationsClient.fetchState(provider)
                 .onSuccess {
                     state = it
                     error = null
@@ -1073,138 +871,164 @@ internal fun AcpProviderExtensionsCardContent(
         }
     }
 
-    LaunchedEffect(provider.id, provider.baseUrl, provider.apiKey, validUrl) {
-        if (validUrl) reload()
-    }
-
-    if (!validUrl) {
-        BasicComponent(
-            title = stringResource(R.string.acp_ext_chain_label),
-            summary = stringResource(R.string.acp_ext_provider_unavailable),
-            enabled = false,
-        )
-        return
-    }
-
-    val current = state
-    val chainSummary = when {
-        isLoading && current == null -> stringResource(R.string.acp_ext_provider_loading)
-        !error.isNullOrBlank() -> error
-        !current?.chain.isNullOrBlank() -> current?.chain
-        else -> stringResource(R.string.acp_ext_status_offline)
-    }
-    BasicComponent(
-        title = stringResource(R.string.acp_ext_chain_label),
-        summary = chainSummary,
-        enabled = enabled && !isLoading,
-        onClick = { reload() },
-    )
-
-    val armorOnline = current?.armor?.online == true
-    val armorGlobal = current?.armor?.globalMode
-    SwitchPreference(
-        title = stringResource(R.string.acp_ext_armor_enable_title),
-        summary = when {
-            !armorOnline -> current?.armor?.error ?: stringResource(R.string.acp_ext_status_offline)
-            else -> {
-                val rules = current?.armor?.stats?.rules ?: 0L
-                val shaped = current?.armor?.stats?.shaped ?: 0L
-                "${stringResource(R.string.acp_ext_armor_scope_global)} · " +
-                    "${stringResource(R.string.acp_ext_armor_stat_rules)} $rules · " +
-                    "${stringResource(R.string.acp_ext_armor_stat_shaped)} ${formatCompactCount(shaped)}"
-            }
-        },
-        checked = armorGlobal?.enabled == true,
-        enabled = enabled && armorOnline && !isMutating,
-        onCheckedChange = { checked ->
-            scope.launch {
-                isMutating = true
-                AntigravityAcpIntegrationsClient.updateArmorGlobalMode(
-                    provider = provider,
-                    enabled = checked,
-                )
-                    .onSuccess {
-                        state = it
-                        error = null
-                    }
-                    .onFailure { error = it.message ?: it.javaClass.simpleName }
-                isMutating = false
-            }
-        },
-    )
-
-    val biliOnline = current?.bili?.online == true
-    val biliVer = current?.bili?.version?.let { "v$it" }.orEmpty()
-    val biliSummary = when {
-        !biliOnline -> current?.bili?.error ?: stringResource(R.string.acp_ext_status_offline)
-        else -> {
-            val saved = current?.bili?.global?.netSavedTotal ?: 0L
-            val hit = current?.bili?.global?.hitPct ?: 0.0
-            val modeText = stringResource(
-                if (current?.bili?.compressionEnabled == true) {
-                    R.string.acp_ext_bili_popover_mode_active
-                } else {
-                    R.string.acp_ext_bili_popover_mode_passthrough
-                },
+    fun updateArmorGlobal(
+        enabled: Boolean? = null,
+        toolInput: Boolean? = null,
+    ) {
+        if (!isValidUrl || isMutating) return
+        scope.launch {
+            isMutating = true
+            AntigravityAcpIntegrationsClient.updateArmorGlobalMode(
+                provider = provider,
+                enabled = enabled,
+                toolInput = toolInput,
             )
-            buildString {
-                if (biliVer.isNotEmpty()) append(biliVer).append(" · ")
-                append(modeText)
-                if (saved > 0L) {
-                    append(" · ")
-                    append(formatCompactTokens(saved))
-                    append(" tok")
+                .onSuccess {
+                    state = it
+                    error = null
                 }
-                if (hit > 0.0) {
-                    append(" · ")
-                    append(String.format(Locale.US, "%.1f%%", hit))
+                .onFailure {
+                    error = it.message ?: it.javaClass.simpleName
                 }
-            }
+            isMutating = false
         }
     }
+
+    fun setBiliCompression(enabled: Boolean) {
+        if (!isValidUrl || isMutating) return
+        scope.launch {
+            isMutating = true
+            AntigravityAcpIntegrationsClient.setBiliCompression(
+                provider = provider,
+                compressionEnabled = enabled,
+            )
+                .onSuccess {
+                    state = it
+                    error = null
+                }
+                .onFailure {
+                    error = it.message ?: it.javaClass.simpleName
+                }
+            isMutating = false
+        }
+    }
+}
+
+@Composable
+internal fun rememberAcpProviderExtensionsState(
+    provider: AntigravityAcpProviderSetting,
+): AcpProviderExtensionsState {
+    val scope = rememberCoroutineScope()
+    val holder = remember(provider.id, provider.baseUrl, provider.apiKey) {
+        AcpProviderExtensionsState(provider = provider, scope = scope)
+    }
+    LaunchedEffect(holder) {
+        holder.refresh()
+    }
+    return holder
+}
+
+/**
+ * 供应商详情页：独立的 AntiGravity Armor 全局配置卡。
+ */
+@Composable
+internal fun AcpProviderArmorCardContent(
+    holder: AcpProviderExtensionsState,
+    enabled: Boolean,
+) {
+    val armor = holder.state?.armor
+    val armorMode = armor?.globalMode ?: armor?.activeMode
+    val canToggle = enabled && holder.isValidUrl && armor?.online == true && !holder.isMutating
+
     SwitchPreference(
-        title = stringResource(R.string.acp_ext_bili_enable_title),
-        summary = biliSummary,
-        checked = current?.bili?.compressionEnabled == true,
-        enabled = enabled && biliOnline && !isMutating,
-        onCheckedChange = { checked ->
-            scope.launch {
-                isMutating = true
-                AntigravityAcpIntegrationsClient.setBiliCompression(
-                    provider = provider,
-                    compressionEnabled = checked,
-                )
-                    .onSuccess {
-                        state = it
-                        error = null
-                    }
-                    .onFailure { error = it.message ?: it.javaClass.simpleName }
-                isMutating = false
-            }
+        title = stringResource(R.string.acp_ext_provider_armor_title),
+        summary = when {
+            !holder.isValidUrl -> stringResource(R.string.acp_ext_provider_invalid_url)
+            armor == null -> stringResource(R.string.acp_ext_loading)
+            !armor.online -> armor.error ?: stringResource(R.string.acp_ext_armor_offline_hint)
+            else -> stringResource(
+                R.string.acp_ext_provider_armor_summary,
+                armor.stats?.rules ?: 0L,
+                armor.stats?.shaped ?: 0L,
+            )
         },
+        checked = armorMode?.enabled == true,
+        enabled = canToggle,
+        onCheckedChange = { checked -> holder.updateArmorGlobal(enabled = checked) },
     )
 
+    if (armor?.online == true) {
+        SwitchPreference(
+            title = stringResource(R.string.acp_ext_armor_tool_input),
+            summary = stringResource(R.string.acp_ext_armor_tool_input_summary),
+            checked = armorMode?.toolInput == true,
+            enabled = canToggle,
+            onCheckedChange = { checked -> holder.updateArmorGlobal(toolInput = checked) },
+        )
+    }
+
     BasicComponent(
-        title = stringResource(R.string.acp_ext_provider_refresh),
-        enabled = enabled && !isLoading && !isMutating,
-        onClick = { reload() },
+        title = stringResource(R.string.acp_ext_provider_chain_title),
+        summary = holder.error
+            ?: holder.state?.chain?.takeIf(String::isNotBlank)
+            ?: stringResource(
+                if (holder.isLoading) R.string.acp_ext_loading else R.string.acp_ext_provider_tap_refresh,
+            ),
+        enabled = enabled && holder.isValidUrl && !holder.isLoading,
+        onClick = holder::refresh,
     )
+}
+
+/**
+ * 供应商详情页：独立的 billion-context 上下文压缩配置卡。
+ */
+@Composable
+internal fun AcpProviderBiliCardContent(
+    holder: AcpProviderExtensionsState,
+    enabled: Boolean,
+) {
+    val bili = holder.state?.bili
+    val canToggle = enabled && holder.isValidUrl && bili?.online == true && !holder.isMutating
+
+    SwitchPreference(
+        title = stringResource(R.string.acp_ext_bili_enable_title),
+        summary = when {
+            !holder.isValidUrl -> stringResource(R.string.acp_ext_provider_invalid_url)
+            bili == null -> stringResource(R.string.acp_ext_loading)
+            !bili.online -> bili.error ?: stringResource(R.string.acp_ext_bili_offline_hint)
+            bili.compressionEnabled -> stringResource(
+                R.string.acp_ext_provider_bili_summary_on,
+                bili.version ?: "",
+                formatCompactTokens(bili.global?.netSavedTotal ?: 0L),
+            )
+            else -> stringResource(R.string.acp_ext_bili_enable_summary_off)
+        },
+        checked = bili?.compressionEnabled == true,
+        enabled = canToggle,
+        onCheckedChange = holder::setBiliCompression,
+    )
+
+    bili?.global?.takeIf { bili.online }?.let { global ->
+        BasicComponent(
+            title = stringResource(R.string.acp_ext_provider_bili_stats_title),
+            summary = stringResource(
+                R.string.acp_ext_provider_bili_stats_summary,
+                formatCompactTokens(global.netSavedTotal),
+                String.format(Locale.US, "%.1f%%", global.hitPct),
+                String.format(Locale.US, "$%.2f", global.estimatedUsdSaved),
+            ),
+            enabled = enabled && holder.isValidUrl && !holder.isLoading,
+            onClick = holder::refresh,
+        )
+    }
 }
 
 internal fun formatCompactTokens(tokens: Long): String {
     val abs = kotlin.math.abs(tokens)
-    val sign = if (tokens < 0L) "-" else ""
     return when {
-        abs >= 1_000_000_000L -> String.format(Locale.US, "%s%.2fB", sign, abs / 1_000_000_000.0)
-        abs >= 1_000_000L -> String.format(Locale.US, "%s%.2fM", sign, abs / 1_000_000.0)
-        abs >= 10_000L -> String.format(Locale.US, "%s%.1fK", sign, abs / 1_000.0)
-        abs >= 1_000L -> String.format(Locale.US, "%s%.2fK", sign, abs / 1_000.0)
-        else -> "$sign$abs"
+        abs >= 1_000_000_000L -> String.format(Locale.US, "%.2fB", tokens / 1_000_000_000.0)
+        abs >= 1_000_000L -> String.format(Locale.US, "%.2fM", tokens / 1_000_000.0)
+        abs >= 1_000L -> String.format(Locale.US, "%.1fK", tokens / 1_000.0)
+        else -> tokens.toString()
     }
-}
-
-private fun formatCompactCount(count: Long): String = when {
-    count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
-    count >= 10_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0)
-    else -> count.toString()
 }

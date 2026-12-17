@@ -403,6 +403,8 @@ internal fun AgentChatInputBar(
                         lineHeightStyle = EditorialLineHeightStyle,
                     )
                     val character = LocalRoleplayChat.current
+                    val acpIntegrations = LocalAcpSessionIntegrations.current
+                    val armorToolInputActive = acpIntegrations?.isArmorToolInputActive == true
                     if (textFieldState.text.isBlank()) {
                         val hintColor by animateColorAsState(
                             targetValue = when {
@@ -424,6 +426,7 @@ internal fun AgentChatInputBar(
                                 character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
                                 isStreaming -> stringResource(R.string.chat_eta_working)
                                 !placeholderOverride.isNullOrBlank() -> placeholderOverride
+                                armorToolInputActive -> stringResource(R.string.acp_ext_input_placeholder_tool_mode)
                                 else -> stringResource(R.string.chat_input_hint)
                             },
                             style = inputTextStyle,
@@ -488,16 +491,16 @@ internal fun AgentChatInputBar(
                             val acpIntegrations = LocalAcpSessionIntegrations.current
                             if (acpIntegrations != null) {
                                 Spacer(modifier = Modifier.width(4.dp))
-                                AcpGatewayPillChip(
+                                AcpArmorPillChip(
                                     controller = acpIntegrations,
-                                    isStreaming = isStreaming,
                                 )
                             }
                         }
 
                         Spacer(modifier = Modifier.weight(1f))
 
-                        if (showContextUsage && contextUsage.contextTokens != null) {
+                        val acpBiliConfigured = LocalAcpSessionIntegrations.current?.state?.bili?.configured == true
+                        if (showContextUsage && (contextUsage.contextTokens != null || acpBiliConfigured)) {
                             AgentContextUsageButton(
                                 usage = contextUsage,
                                 inputContainerTopPx = inputContainerTopPx,

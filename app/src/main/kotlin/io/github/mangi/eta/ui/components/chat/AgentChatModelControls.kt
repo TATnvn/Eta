@@ -37,17 +37,24 @@ internal fun AgentContextUsageButton(
     canCompact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val acpIntegrations = LocalAcpSessionIntegrations.current
+    val biliActive = acpIntegrations?.state?.bili?.let { it.online && it.compressionEnabled } == true
     val progress = usage.progress
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
     // 常态低占用采用中性细环，避免小比例蓝色缺口在输入栏里看起来像卡住的加载圈；高水位再亮起预警色。
     val progressColor = when {
+        progress == null && biliActive -> MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.62f else 0.54f)
         progress == null -> ink.copy(alpha = if (isDark) 0.36f else 0.32f)
         progress >= 0.92f -> StatusError
         progress >= 0.75f -> StatusWarning
         else -> ink.copy(alpha = if (isDark) 0.48f else 0.42f)
     }
-    val trackColor = ink.copy(alpha = if (isDark) 0.12f else 0.08f)
+    val trackColor = if (progress == null && biliActive) {
+        MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.24f else 0.18f)
+    } else {
+        ink.copy(alpha = if (isDark) 0.12f else 0.08f)
+    }
     val locale = LocalConfiguration.current.locales[0]
     val summary = formatContextUsage(
         usage = usage,
@@ -93,7 +100,13 @@ internal fun AgentContextUsageButton(
 
     Box(modifier = modifier) {
         IconButton(
-            onClick = { showPopover = !showPopover },
+            onClick = {
+                val next = !showPopover
+                showPopover = next
+                if (next) {
+                    acpIntegrations?.refresh()
+                }
+            },
             minWidth = 34.dp,
             minHeight = 34.dp,
             modifier = Modifier

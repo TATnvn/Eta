@@ -175,9 +175,20 @@ class AntigravityAcpIntegrationsClientTest {
         assertFalse(state.armor.online)
         assertEquals("connection refused", state.armor.error)
         assertNull(state.armor.globalMode)
+        assertFalse(state.armor.activeMode.toolInput)
         assertFalse(state.bili.online)
         assertFalse(state.bili.compressionEnabled)
         assertNull(state.bili.session)
+    }
+
+    @Test
+    fun `armor mode default toolInput matches Armor server default false`() {
+        val parsed = AntigravityAcpIntegrationsClient.parseIntegrationsState(
+            JSONObject("""{"armor":{"online":true,"effective_mode":{"enabled":true}}}"""),
+        )
+        assertTrue(parsed.armor.activeMode.enabled)
+        assertFalse(parsed.armor.activeMode.toolInput)
+        assertFalse(AcpArmorMode().toolInput)
     }
 
     @Test
