@@ -424,17 +424,16 @@ internal fun AcpArmorBottomSheet(
     GlassBottomSheet(
         show = show,
         backdrop = backdrop,
-        onDismissRequest = onDismiss,
+        progressiveBlur = appearance.progressiveBlurEnabled,
         title = stringResource(R.string.acp_ext_armor_sheet_title),
-        titleAlignment = Alignment.Start,
-        insideMargin = DpSize(16.dp, 0.dp),
-        blurRadius = appearance.glassBlurRadiusDp.dp,
-        showOverlayScrim = appearance.dialogScrimEnabled,
+        insideMargin = DpSize(0.dp, 0.dp),
+        onDismissRequest = onDismiss,
         headerBottomContent = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
@@ -505,14 +504,16 @@ internal fun AcpArmorBottomSheet(
                 }
             }
         },
-    ) {
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
                 .verticalScroll(rememberScrollState())
+                .padding(innerPadding)
                 .navigationBarsPadding()
-                .padding(top = 6.dp, bottom = 18.dp),
+                .padding(horizontal = 14.dp)
+                .padding(top = 8.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!armorOnline && state != null) {
@@ -1015,7 +1016,7 @@ internal fun AcpProviderBiliCardContent(
                 R.string.acp_ext_provider_bili_stats_summary,
                 formatCompactTokens(global.netSavedTotal),
                 String.format(Locale.US, "%.1f%%", global.hitPct),
-                String.format(Locale.US, "$%.2f", global.estimatedUsdSaved),
+                String.format(Locale.US, "$%.2f", global.savedUsdTotal),
             ),
             enabled = enabled && holder.isValidUrl && !holder.isLoading,
             onClick = holder::refresh,

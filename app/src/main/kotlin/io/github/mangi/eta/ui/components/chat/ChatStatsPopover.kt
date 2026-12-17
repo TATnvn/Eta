@@ -567,10 +567,10 @@ internal fun ContextUsageStatsPopoverPopup(
                                     label = stringResource(R.string.acp_ext_bili_stat_cache_hit),
                                     value = String.format(Locale.US, "%.1f%%", global.hitPct),
                                 )
-                                if (global.estimatedUsdSaved > 0.0) {
+                                if (global.savedUsdTotal > 0.0) {
                                     StatsDetailRow(
                                         label = stringResource(R.string.acp_ext_bili_stat_usd),
-                                        value = String.format(Locale.US, "$%.2f", global.estimatedUsdSaved),
+                                        value = String.format(Locale.US, "$%.2f", global.savedUsdTotal),
                                     )
                                 }
                             }
