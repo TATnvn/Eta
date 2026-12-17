@@ -57,6 +57,29 @@ internal object ProviderUrls {
     fun antigravityAcpCompleteUrl(baseUrl: String): String =
         appendPath(baseUrl, "complete")
 
+    fun antigravityAcpIntegrationsStateUrl(baseUrl: String, etaSessionId: String? = null): String {
+        val base = appendPath(baseUrl, "integrations/state")
+        val trimmed = etaSessionId?.trim().orEmpty()
+        if (trimmed.isEmpty()) return base
+        val parsed = base.toHttpUrlOrNull() ?: return base
+        return parsed.newBuilder()
+            .addQueryParameter("eta_session_id", trimmed)
+            .build()
+            .toString()
+    }
+
+    fun antigravityAcpArmorModeUrl(baseUrl: String): String =
+        appendPath(baseUrl, "armor/mode")
+
+    fun antigravityAcpArmorScopeUrl(baseUrl: String): String =
+        appendPath(baseUrl, "armor/scope")
+
+    fun antigravityAcpArmorInputUrl(baseUrl: String): String =
+        appendPath(baseUrl, "armor/input")
+
+    fun antigravityAcpBiliConfigUrl(baseUrl: String): String =
+        appendPath(baseUrl, "bili/config")
+
     fun previewInferenceUrl(
         protocol: ApiProtocol,
         baseUrl: String,

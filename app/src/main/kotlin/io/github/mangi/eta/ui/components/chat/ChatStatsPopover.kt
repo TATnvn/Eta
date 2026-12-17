@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -68,8 +69,11 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Compress
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
@@ -411,6 +415,67 @@ internal fun ContextUsageStatsPopoverPopup(
                 }
             }
 
+            val acpBili = LocalAcpSessionIntegrations.current?.state?.bili
+            if (acpBili != null && acpBili.online) {
+                Spacer(Modifier.height(14.dp))
+                StatsSectionHeaderPainter(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Compress),
+                    title = "billion-context",
+                    value = acpBili.version?.let { "v$it" },
+                )
+                StatsSectionDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatsDetailRow(
+                        label = stringResource(R.string.acp_ext_bili_popover_mode),
+                        value = stringResource(
+                            if (acpBili.compressionEnabled) {
+                                R.string.acp_ext_bili_popover_mode_active
+                            } else {
+                                R.string.acp_ext_bili_popover_mode_passthrough
+                            },
+                        ),
+                    )
+                    val biliSession = acpBili.session
+                    if (biliSession != null) {
+                        val saved = biliSession.tokensSaved.coerceAtLeast(biliSession.netSaved)
+                        if (saved > 0L) {
+                            StatsDetailRow(
+                                label = stringResource(R.string.acp_ext_bili_stat_saved),
+                                value = "${formatCompactTokens(saved)} tok",
+                            )
+                        }
+                        if (biliSession.blocks > 0 || biliSession.foldCount > 0) {
+                            StatsDetailRow(
+                                label = stringResource(R.string.acp_ext_bili_stat_blocks),
+                                value = stringResource(
+                                    R.string.acp_ext_bili_stat_blocks_value,
+                                    biliSession.activeBlocks,
+                                    biliSession.archivedBlocks,
+                                    biliSession.foldCount,
+                                ),
+                            )
+                        }
+                        if (biliSession.inputTokens > 0L) {
+                            StatsDetailRow(
+                                label = stringResource(R.string.acp_ext_bili_stat_cache_hit),
+                                value = String.format(Locale.US, "%.1f%%", biliSession.cacheHitPct),
+                            )
+                        }
+                    } else {
+                        acpBili.global?.let { global ->
+                            StatsDetailRow(
+                                label = stringResource(R.string.acp_ext_bili_stat_global_saved),
+                                value = "${formatCompactTokens(global.netSavedTotal)} tok",
+                            )
+                            StatsDetailRow(
+                                label = stringResource(R.string.acp_ext_bili_stat_cache_hit),
+                                value = String.format(Locale.US, "%.1f%%", global.hitPct),
+                            )
+                        }
+                    }
+                }
+            }
+
             if (canCompact) {
                 Spacer(Modifier.height(12.dp))
                 val compactLabel = stringResource(R.string.context_compact_action)
@@ -510,6 +575,58 @@ private fun StatsSectionHeader(
         ) {
             Icon(
                 imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = primaryColor,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = primaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!value.isNullOrBlank()) {
+            Spacer(Modifier.width(16.dp))
+            Text(
+                text = value,
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = primaryColor,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatsSectionHeaderPainter(
+    painter: Painter,
+    title: String,
+    value: String?,
+) {
+    val primaryColor = MiuixTheme.colorScheme.onSurface
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f, fill = false),
+        ) {
+            Icon(
+                painter = painter,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = primaryColor,

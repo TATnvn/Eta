@@ -484,6 +484,15 @@ internal fun AgentChatInputBar(
                                     onEffortChange = onReasoningEffortChange,
                                 )
                             }
+
+                            val acpIntegrations = LocalAcpSessionIntegrations.current
+                            if (acpIntegrations != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                AcpGatewayPillChip(
+                                    controller = acpIntegrations,
+                                    isStreaming = isStreaming,
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.weight(1f))

@@ -40,6 +40,7 @@ import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
+import io.github.mangi.eta.data.model.AntigravityAcpProviderSetting
 import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
@@ -58,6 +59,7 @@ import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.chat.AcpProviderExtensionsCardContent
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
@@ -441,6 +443,22 @@ private fun ProviderConfigTab(
                     enabled = !isWorking && !loginState.isBusy,
                     onClick = onTestConnection,
                 )
+            }
+        }
+
+        if (!isNew && draft.protocol.isAntigravityAcp) {
+            item(key = "acp_gateway_extensions") {
+                val acpProvider = remember(draft, provider) {
+                    draft.toProvider(provider) as? AntigravityAcpProviderSetting
+                }
+                if (acpProvider != null) {
+                    ProviderSection(title = stringResource(R.string.acp_ext_provider_section)) {
+                        AcpProviderExtensionsCardContent(
+                            provider = acpProvider,
+                            enabled = !isWorking && !loginState.isBusy,
+                        )
+                    }
+                }
             }
         }
 

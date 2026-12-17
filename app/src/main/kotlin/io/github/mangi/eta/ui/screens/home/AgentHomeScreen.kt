@@ -2,19 +2,25 @@ package io.github.mangi.eta.ui.screens.home
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.data.model.AntigravityAcpProviderSetting
+import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
+import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.chat.AgentChatBody
 import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
+import io.github.mangi.eta.ui.components.chat.LocalAcpSessionIntegrations
 import io.github.mangi.eta.ui.components.chat.LocalCompactionHistorySummaries
-import io.github.mangi.eta.ui.components.chat.extractCompactionHistoryIndex
-import io.github.mangi.eta.ui.components.LocalRoleplayChat
-import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
-import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.ui.components.chat.chatConversationCompositionKey
+import io.github.mangi.eta.ui.components.chat.extractCompactionHistoryIndex
+import io.github.mangi.eta.ui.components.chat.rememberAcpSessionIntegrations
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
@@ -60,10 +66,24 @@ internal fun AgentHomeScreen(
             val compactionHistorySummaries = remember(state.history) {
                 extractCompactionHistoryIndex(state.history)
             }
+            val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
+            val selectedProviderId = modelPickerState.selectedModel?.providerId
+            val activeAcpProvider = remember(providers, selectedProviderId) {
+                selectedProviderId?.let { id ->
+                    providers.firstOrNull { it.id == id } as? AntigravityAcpProviderSetting
+                }
+            }
+            val acpIntegrations = rememberAcpSessionIntegrations(
+                provider = activeAcpProvider,
+                conversationId = conversationKey,
+                isStreaming = state.isStreaming,
+                onSubmitPrompt = { prompt -> onAction(AgentHomeAction.SubmitMessage(prompt)) },
+            )
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
                 LocalCompactionHistorySummaries provides compactionHistorySummaries,
+                LocalAcpSessionIntegrations provides acpIntegrations,
             ) {
                 AgentChatBody(
                     messages = state.messages,
