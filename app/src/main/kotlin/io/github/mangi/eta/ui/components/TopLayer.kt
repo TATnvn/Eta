@@ -35,8 +35,10 @@ internal class TopLayerState {
 }
 
 @Stable
-internal class TopLayerEntry {
-    var content by mutableStateOf<@Composable BoxScope.() -> Unit>({})
+internal class TopLayerEntry(
+    initialContent: @Composable BoxScope.() -> Unit = {},
+) {
+    var content by mutableStateOf(initialContent)
 }
 
 /**
@@ -49,7 +51,7 @@ internal fun TopLayer(content: @Composable BoxScope.() -> Unit) {
         Box(modifier = Modifier.fillMaxSize(), content = content)
         return
     }
-    val entry = remember { TopLayerEntry() }
+    val entry = remember { TopLayerEntry(content) }
     SideEffect { entry.content = content }
     DisposableEffect(layer, entry) {
         layer.entries += entry

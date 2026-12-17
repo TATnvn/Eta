@@ -20,6 +20,7 @@ import io.github.mangi.eta.ui.model.formatContextUsage
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 @Composable
 internal fun AgentContextUsageButton(
     usage: AgentContextUsageUi,
+    glassBackdrop: Backdrop? = null,
     inputContainerTopPx: Float = 0f,
     onCompact: () -> Unit = {},
     canCompact: Boolean = false,
@@ -71,7 +73,7 @@ internal fun AgentContextUsageButton(
         R.string.context_usage_description,
         summary.replace('\n', ' '),
     )
-    var showPopover by remember { mutableStateOf(false) }
+    val showPopoverState = remember { mutableStateOf(false) }
     var buttonTopPx by remember { mutableFloatStateOf(0f) }
     var buttonBottomPx by remember { mutableFloatStateOf(0f) }
     var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
@@ -101,16 +103,13 @@ internal fun AgentContextUsageButton(
     Box(modifier = modifier) {
         IconButton(
             onClick = {
-                val next = !showPopover
-                showPopover = next
-                if (next) {
-                    acpIntegrations?.refresh()
-                }
+                showPopoverState.value = true
+                acpIntegrations?.refresh()
             },
-            minWidth = 34.dp,
-            minHeight = 34.dp,
+            minWidth = 36.dp,
+            minHeight = 36.dp,
             modifier = Modifier
-                .glassPopupAnchor(anchor = popupAnchor, cornerRadius = 17.dp)
+                .glassPopupAnchor(anchor = popupAnchor, cornerRadius = 18.dp)
                 .onGloballyPositioned {
                     val bounds = it.boundsInWindow()
                     buttonTopPx = bounds.top
@@ -127,10 +126,11 @@ internal fun AgentContextUsageButton(
             detailText = detail,
             canCompact = canCompact,
             onCompact = onCompact,
-            onDismissRequest = { showPopover = false },
-            show = showPopover,
+            onDismissRequest = { showPopoverState.value = false },
+            showState = showPopoverState,
             anchor = popupAnchor,
             anchorContent = indicatorContent,
+            glassBackdrop = glassBackdrop,
             gap = popupLayout.gap,
             maxHeight = popupLayout.maxHeight,
             onMeasured = { measuredPopupHeightPx = it.height },

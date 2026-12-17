@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,8 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -61,6 +65,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
@@ -241,11 +246,87 @@ internal fun ContextUsageStatsPopoverPopup(
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
     show: Boolean = true,
+    showState: State<Boolean>? = null,
     anchor: GlassPopupAnchor? = null,
     anchorContent: (@Composable () -> Unit)? = null,
+    glassBackdrop: Backdrop? = null,
     gap: Dp = 0.dp,
     maxHeight: Dp = GlassPopupDefaults.MaxHeight,
     onMeasured: ((Size) -> Unit)? = null,
+) {
+    // 关键：TopLayerHost 挂载在 AgentAppTheme 根部（AgentHomeScreen 外侧），
+    // 且 AgentChatInputBar 位于 Scaffold.bottomBar 的 SubcomposeLayout 中：
+    // 1. 必须在 TopLayer 外侧捕获 LocalAcpSessionIntegrations 与 Backdrop，否则在顶层宿主中会读到 null；
+    // 2. 必须把 show/gap/maxHeight/usage 等值保持为 Snapshot State 并在 TopLayer lambda 内读取 .value，
+    //    让 TopLayerHost 直接订阅开关变更，避免跨 SubcomposeLayout 漏刷导致圆环点不动。
+    val fallbackShowState = rememberUpdatedState(show)
+    val effectiveShowState = showState ?: fallbackShowState
+    val usageState = rememberUpdatedState(usage)
+    val summaryState = rememberUpdatedState(summaryText)
+    val detailState = rememberUpdatedState(detailText)
+    val canCompactState = rememberUpdatedState(canCompact)
+    val onCompactState = rememberUpdatedState(onCompact)
+    val onDismissState = rememberUpdatedState(onDismissRequest)
+    val gapState = rememberUpdatedState(gap)
+    val maxHeightState = rememberUpdatedState(maxHeight)
+    val onMeasuredState = rememberUpdatedState(onMeasured)
+    val anchorContentState = rememberUpdatedState(anchorContent)
+    val acpIntegrationsState = rememberUpdatedState(LocalAcpSessionIntegrations.current)
+    val overlayBackdropState = rememberUpdatedState(currentGlassOverlayBackdrop() ?: glassBackdrop)
+
+    if (anchor != null && anchorContent != null) {
+        TopLayer {
+            GlassTransformPopup(
+                show = effectiveShowState.value,
+                onDismissRequest = { onDismissState.value() },
+                anchor = anchor,
+                backdrop = overlayBackdropState.value,
+                gap = gapState.value,
+                sizing = GlassPopupSizing(
+                    minWidth = 256.dp,
+                    maxWidth = 328.dp,
+                    maxHeight = maxHeightState.value,
+                ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                onMeasured = { size -> onMeasuredState.value?.invoke(size) },
+                anchorContent = { anchorContentState.value?.invoke() },
+            ) {
+                ContextUsageStatsPopoverBody(
+                    usage = usageState.value,
+                    summaryText = summaryState.value,
+                    detailText = detailState.value,
+                    canCompact = canCompactState.value,
+                    onCompact = { onCompactState.value() },
+                    onDismissRequest = { onDismissState.value() },
+                    acpIntegrations = acpIntegrationsState.value,
+                )
+            }
+        }
+    } else if (effectiveShowState.value) {
+        ChatStatsPopoverPopup(onDismissRequest = onDismissRequest) {
+            ContextUsageStatsPopoverBody(
+                usage = usage,
+                summaryText = summaryText,
+                detailText = detailText,
+                canCompact = canCompact,
+                onCompact = onCompact,
+                onDismissRequest = onDismissRequest,
+                acpIntegrations = acpIntegrationsState.value,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ContextUsageStatsPopoverBody(
+    usage: AgentContextUsageUi,
+    summaryText: String,
+    detailText: String,
+    canCompact: Boolean,
+    onCompact: () -> Unit,
+    onDismissRequest: () -> Unit,
+    acpIntegrations: AcpSessionIntegrationsController?,
 ) {
     val stats = usage.sessionStats
     val cacheHit = if (stats.promptTokens > 0L && stats.cachedTokens > 0L) {
@@ -259,11 +340,15 @@ internal fun ContextUsageStatsPopoverPopup(
     } else {
         null
     }
-
     // GlassTransformPopup 内部 GlassPopupColumn 仅采样前 8 个直接子节点的固有高度；
     // 整张统计卡包成单一 Column，避免末尾「压缩上下文」按钮落到第 9 个子节点而被漏算裁切。
-    val body: @Composable ColumnScope.() -> Unit = {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectTapGestures { }
+            },
+    ) {
             StatsSectionHeader(
                 icon = ChatActionIcons.Database,
                 title = stringResource(if (stats.hasTokenUsage) R.string.stats_token_usage else R.string.ui_contextual_usage_d12810),
@@ -418,7 +503,6 @@ internal fun ContextUsageStatsPopoverPopup(
                 }
             }
 
-            val acpIntegrations = LocalAcpSessionIntegrations.current
             val acpBili = acpIntegrations?.state?.bili
             if (acpIntegrations != null && acpBili != null && acpBili.configured) {
                 Spacer(Modifier.height(14.dp))
@@ -481,14 +565,24 @@ internal fun ContextUsageStatsPopoverPopup(
                 StatsSectionDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (acpBili.online) {
+                        val toggleInteraction = remember { MutableInteractionSource() }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(
+                                        interactionSource = toggleInteraction,
+                                        indication = null,
+                                        enabled = !acpIntegrations.isMutating,
+                                        onClick = { acpIntegrations.setBiliCompression(!acpBili.compressionEnabled) },
+                                    )
                                     .padding(end = 10.dp),
                             ) {
                                 Text(
@@ -611,31 +705,6 @@ internal fun ContextUsageStatsPopoverPopup(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-        }
-    }
-    val overlayBackdrop = currentGlassOverlayBackdrop()
-    if (anchor != null && anchorContent != null && overlayBackdrop != null) {
-        TopLayer {
-            GlassTransformPopup(
-                show = show,
-                onDismissRequest = onDismissRequest,
-                anchor = anchor,
-                backdrop = overlayBackdrop,
-                gap = gap,
-                sizing = GlassPopupSizing(
-                    minWidth = 256.dp,
-                    maxWidth = 328.dp,
-                    maxHeight = maxHeight,
-                ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                onMeasured = onMeasured,
-                anchorContent = anchorContent,
-                content = body,
-            )
-        }
-    } else if (show) {
-        ChatStatsPopoverPopup(onDismissRequest = onDismissRequest, content = body)
     }
 }
 

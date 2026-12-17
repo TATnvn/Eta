@@ -452,57 +452,63 @@ internal fun AgentChatInputBar(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                        if (isEditingMessage) {
-                            IconButton(
-                                onClick = onCancelMessageEdit,
-                                minWidth = ChatInputActionSize,
-                                minHeight = ChatInputActionSize,
-                            ) {
-                                Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
-                                    contentDescription = stringResource(R.string.ui_cancel_edit_c698df),
-                                    modifier = Modifier.size(ChatInputActionIconSize),
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                )
-                            }
-                        } else {
-                            AgentAttachmentPickerButton(
-                                glassBackdrop = glassBackdrop,
-                                inputContainerTopPx = inputContainerTopPx,
-                                onAttachImage = onAttachImage,
-                                onAttachFiles = onAttachFiles,
-                                onAttachFolder = onAttachFolder,
-                                onAttachFilePath = onAttachFilePath,
-                            )
-
-                            Spacer(modifier = Modifier.width(2.dp))
-
-                            if (availableReasoningEfforts.isNotEmpty()) {
-                                ThinkingEffortChip(
-                                    effort = reasoningEffort,
-                                    options = availableReasoningEfforts,
-                                    enabled = !isStreaming,
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (isEditingMessage) {
+                                IconButton(
+                                    onClick = onCancelMessageEdit,
+                                    minWidth = ChatInputActionSize,
+                                    minHeight = ChatInputActionSize,
+                                ) {
+                                    Icon(
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                                        contentDescription = stringResource(R.string.ui_cancel_edit_c698df),
+                                        modifier = Modifier.size(ChatInputActionIconSize),
+                                        tint = MiuixTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            } else {
+                                AgentAttachmentPickerButton(
                                     glassBackdrop = glassBackdrop,
                                     inputContainerTopPx = inputContainerTopPx,
-                                    onEffortChange = onReasoningEffortChange,
+                                    onAttachImage = onAttachImage,
+                                    onAttachFiles = onAttachFiles,
+                                    onAttachFolder = onAttachFolder,
+                                    onAttachFilePath = onAttachFilePath,
                                 )
-                            }
 
-                            val acpIntegrations = LocalAcpSessionIntegrations.current
-                            if (acpIntegrations != null) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                AcpArmorPillChip(
-                                    controller = acpIntegrations,
-                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+
+                                if (availableReasoningEfforts.isNotEmpty()) {
+                                    ThinkingEffortChip(
+                                        effort = reasoningEffort,
+                                        options = availableReasoningEfforts,
+                                        enabled = !isStreaming,
+                                        glassBackdrop = glassBackdrop,
+                                        inputContainerTopPx = inputContainerTopPx,
+                                        onEffortChange = onReasoningEffortChange,
+                                    )
+                                }
+
+                                val acpIntegrations = LocalAcpSessionIntegrations.current
+                                if (acpIntegrations != null) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    AcpArmorPillChip(
+                                        controller = acpIntegrations,
+                                    )
+                                }
                             }
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.width(4.dp))
 
                         val acpBiliConfigured = LocalAcpSessionIntegrations.current?.state?.bili?.configured == true
-                        if (showContextUsage && (contextUsage.contextTokens != null || acpBiliConfigured)) {
+                        if ((showContextUsage && contextUsage.contextTokens != null) || acpBiliConfigured) {
                             AgentContextUsageButton(
                                 usage = contextUsage,
+                                glassBackdrop = glassBackdrop,
                                 inputContainerTopPx = inputContainerTopPx,
                                 onCompact = onCompactContext,
                                 canCompact = canCompactContext && !isStreaming,
