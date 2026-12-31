@@ -34,6 +34,24 @@ class AccessibilityQueryExecutorTest {
     }
 
     @Test
+    fun stuckDisplayDoesNotBlockAnotherDisplayOrTheMainScreen() {
+        val release = CountDownLatch(1)
+        AccessibilityQueryExecutor().use { executor ->
+            try {
+                assertEquals(AccessibilityQueryExecutor.Result.TimedOut, executor.query(100L, displayId = 17) {
+                    release.await()
+                })
+                assertEquals(AccessibilityQueryExecutor.Result.Busy, executor.query(100L, displayId = 17) { 0 })
+                for (id in listOf(18, 0, 19, 20, 21, 22)) {
+                    assertEquals(AccessibilityQueryExecutor.Result.Completed(id), executor.query(1_000L, displayId = id) { id })
+                }
+            } finally {
+                release.countDown()
+            }
+        }
+    }
+
+    @Test
     fun queryFailureDoesNotPoisonSubsequentReads() {
         AccessibilityQueryExecutor().use { executor ->
             val result = executor.query(1_000L) { error("test") }

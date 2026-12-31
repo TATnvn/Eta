@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** 查询超时不能中断 Binder；旧查询退出前拒绝新查询，避免线程和请求积压。仅运行无副作用读取。 */
+/** 查询超时不能中断 Binder；旧查询退出前拒绝同屏新查询，允许不同屏幕独立读取。仅运行无副作用读取。 */
 internal class AccessibilityQueryExecutor : AutoCloseable {
     sealed interface Result<out T> {
         data class Completed<T>(val value: T) : Result<T>
@@ -20,26 +20,35 @@ internal class AccessibilityQueryExecutor : AutoCloseable {
         data object Closed : Result<Nothing>
     }
 
-    private val busy = AtomicBoolean(false)
+    // 物理主屏、Eta 本地虚拟屏和两块 PC 虚拟屏。屏幕销毁后 ID 不复用，禁止按 ID 常驻线程。
+    private val activeDisplays = mutableSetOf<Int>()
+    private val capacity = 4
     private val closed = AtomicBoolean(false)
     private class QueryContext(val isActive: () -> Boolean) {
         val cancelled = AtomicBoolean(false)
     }
     private val currentQuery = ThreadLocal<QueryContext>()
     private val executor = ThreadPoolExecutor(
-        1,
-        1,
-        0L,
-        TimeUnit.MILLISECONDS,
-        ArrayBlockingQueue(1),
+        capacity,
+        capacity,
+        30L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(capacity),
         { runnable -> Thread(runnable, "agent-accessibility-query").apply { isDaemon = true } },
         ThreadPoolExecutor.AbortPolicy(),
-    )
+    ).apply { allowCoreThreadTimeOut(true) }
 
-    fun <T> query(timeoutMillis: Long, isActive: () -> Boolean = { true }, block: () -> T): Result<T> {
+    fun <T> query(
+        timeoutMillis: Long,
+        displayId: Int = 0,
+        isActive: () -> Boolean = { true },
+        block: () -> T,
+    ): Result<T> {
         if (closed.get()) return Result.Closed
         if (Thread.currentThread().isInterrupted) return Result.TimedOut
-        if (!busy.compareAndSet(false, true)) return Result.Busy
+        synchronized(activeDisplays) {
+            if (activeDisplays.size >= capacity || !activeDisplays.add(displayId)) return Result.Busy
+        }
         val context = QueryContext(isActive)
         val task = FutureTask {
             currentQuery.set(context)
@@ -48,13 +57,13 @@ internal class AccessibilityQueryExecutor : AutoCloseable {
                 block().also { ensureActive() }
             } finally {
                 currentQuery.remove()
-                busy.set(false)
+                synchronized(activeDisplays) { activeDisplays.remove(displayId) }
             }
         }
         try {
             executor.execute(task)
         } catch (_: RejectedExecutionException) {
-            busy.set(false)
+            synchronized(activeDisplays) { activeDisplays.remove(displayId) }
             return if (closed.get()) Result.Closed else Result.Busy
         }
         return try {

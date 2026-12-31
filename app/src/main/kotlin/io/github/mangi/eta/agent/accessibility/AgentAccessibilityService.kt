@@ -73,8 +73,6 @@ class AgentAccessibilityService : AccessibilityService() {
     private val uiSettleGate = UiSettleGate()
     private val queryExecutor = AccessibilityQueryExecutor()
     @Volatile
-    private var lastEmptyWindowKey: Pair<String, Int>? = null
-    @Volatile
     private var serviceToken = SERVICE_TOKENS.incrementAndGet()
 
     override fun onServiceConnected() {
@@ -152,9 +150,11 @@ class AgentAccessibilityService : AccessibilityService() {
         val startedAt = SystemClock.elapsedRealtime()
         val deadline = startedAt + timeoutMillis.coerceIn(1L, 3_000L)
         val retryDeadline = minOf(deadline, startedAt + 850L)
+        var lastEmptyWindowKey: Pair<String, Int>? = null
         while (true) {
             val result = queryExecutor.query(
                 (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L),
+                displayId = displayId,
                 isActive = { instance === this && connectionToken == serviceToken },
             ) {
                 captureNodeObservationOnce(maxNodes, displayId, includeNodes, connectionToken)
@@ -327,7 +327,7 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
     internal fun packageWindowVisibility(packageName: String): PackageWindowVisibility =
-        runAccessibilityQuery {
+        runAccessibilityQuery(android.view.Display.DEFAULT_DISPLAY) {
             var inspectedRoot = false
             var hasUnknownRelevantWindow = false
             val displayWindows = windowsOnAllDisplays.get(android.view.Display.DEFAULT_DISPLAY).orEmpty()
@@ -489,11 +489,12 @@ class AgentAccessibilityService : AccessibilityService() {
 
     private fun windowContentGeneration(windowId: Int): Long = windowContentGenerations.current(windowId)
 
-    private fun <T> runAccessibilityQuery(block: () -> T): T? {
+    private fun <T> runAccessibilityQuery(displayId: Int, block: () -> T): T? {
         if (instance !== this || Looper.myLooper() == Looper.getMainLooper()) return null
         val connectionToken = serviceToken
         return when (val result = queryExecutor.query(
             MAIN_SYNC_TIMEOUT_SECONDS * 1_000L,
+            displayId = displayId,
             isActive = { instance === this && connectionToken == serviceToken },
             block = block,
         )) {
@@ -657,7 +658,7 @@ class AgentAccessibilityService : AccessibilityService() {
         amount: ScrollAmount = ScrollAmount.PAGE,
         onScrollDispatch: ((ScrollVisualHint) -> Unit)? = null,
     ): ScrollActionResult {
-        val validation = runAccessibilityQuery {
+        val validation = runAccessibilityQuery(snapshot.displayId) {
             validateNode(snapshot, index, scope = NodeValidationScope.SCROLL_CONTAINER)
         }
             ?: return ScrollActionResult.failure(
@@ -708,7 +709,7 @@ class AgentAccessibilityService : AccessibilityService() {
         onScrollDispatch: ((ScrollVisualHint) -> Unit)? = null,
     ): ScrollActionResult {
         val connectionToken = serviceToken
-        val target = runAccessibilityQuery {
+        val target = runAccessibilityQuery(displayId) {
             activeRootOnDisplay(displayId)?.let { root ->
                 AccessibilityScrollHeuristics.findBestScrollableNode(
                     root = root,
@@ -746,7 +747,7 @@ class AgentAccessibilityService : AccessibilityService() {
             return ScrollActionResult.failure(direction, "SERVICE_RECONNECTED", "无障碍连接已变化，请重新观察屏幕")
         }
         val startedAt = SystemClock.elapsedRealtime()
-        val refreshed = runAccessibilityQuery { target.refresh() } == true
+        val refreshed = runAccessibilityQuery(displayId) { target.refresh() } == true
         if (!refreshed || !target.isVisibleToUser || !target.isEnabled) {
             return ScrollActionResult.failure(
                 direction = direction,
@@ -812,7 +813,7 @@ class AgentAccessibilityService : AccessibilityService() {
             }
 
             if (!accepted) {
-                val boundaryBeforeGesture = runAccessibilityQuery {
+                val boundaryBeforeGesture = runAccessibilityQuery(displayId) {
                     target.refresh() && AccessibilityScrollHeuristics.isAtScrollBoundary(target, direction)
                 } == true
                 if (boundaryBeforeGesture) {
@@ -864,7 +865,7 @@ class AgentAccessibilityService : AccessibilityService() {
                 accepted = true
             }
             if (!accepted) {
-                val boundary = runAccessibilityQuery {
+                val boundary = runAccessibilityQuery(displayId) {
                     target.refresh() && AccessibilityScrollHeuristics.isAtScrollBoundary(target, direction)
                 } == true
                 if (boundary) {
@@ -894,7 +895,7 @@ class AgentAccessibilityService : AccessibilityService() {
                 allowDescendantMatch = methodName == "GESTURE_SWIPE",
                 axis = direction.axis,
             )
-            val afterAnchors = runAccessibilityQuery {
+            val afterAnchors = runAccessibilityQuery(displayId) {
                 if (target.refresh()) AccessibilityScrollHeuristics.scrollContentAnchors(target, queryExecutor::ensureActive) else emptyList()
             }.orEmpty()
             val eventDelta = signal?.axisDelta(direction.axis)?.takeIf { delta -> delta != 0 }
@@ -909,7 +910,7 @@ class AgentAccessibilityService : AccessibilityService() {
             } else {
                 false
             }
-            val boundary = runAccessibilityQuery {
+            val boundary = runAccessibilityQuery(displayId) {
                 target.refresh() && AccessibilityScrollHeuristics.isAtScrollBoundary(target, direction, signal)
             } == true
             val evidence = ScrollEvidenceContract.classify(
@@ -1004,7 +1005,7 @@ class AgentAccessibilityService : AccessibilityService() {
 
     private fun prepareTextInsertion(text: String, displayId: Int): TextInsertionPreparation {
         val connectionToken = serviceToken
-        return runAccessibilityQuery {
+        return runAccessibilityQuery(displayId) {
             val node = findFocusedEditableNode(displayId)
                 ?: return@runAccessibilityQuery TextInsertionPreparation.Rejected(
                     NodeActionResult.failure("NO_FOCUSED_EDITABLE", "没有获得输入焦点的可编辑节点"),
@@ -1054,7 +1055,7 @@ class AgentAccessibilityService : AccessibilityService() {
         }
         val connectionToken = serviceToken
         val targetDisplayId = snapshot?.displayId ?: displayId
-        val node = runAccessibilityQuery { findFocusedEditableNode(targetDisplayId) }
+        val node = runAccessibilityQuery(targetDisplayId) { findFocusedEditableNode(targetDisplayId) }
             ?: return NodeActionResult.failure("NO_FOCUSED_EDITABLE", "没有获得输入焦点的可编辑节点")
         return setNodeText(node, text, text.length, connectionToken, targetDisplayId)
     }
@@ -1080,7 +1081,7 @@ class AgentAccessibilityService : AccessibilityService() {
             MainThreadCallResult.OUTCOME_UNKNOWN -> NodeActionResult.outcomeUnknown().copy(clipboardWritten = true)
         }
         if (!dispatched.ok) return dispatched
-        val verified = runAccessibilityQuery { node.refresh() && node.realText() == preparation.text } == true
+        val verified = runAccessibilityQuery(displayId) { node.refresh() && node.realText() == preparation.text } == true
         return if (verified) dispatched.copy(verified = true)
         else NodeActionResult.outcomeUnknown().copy(clipboardWritten = dispatched.clipboardWritten)
     }
@@ -1136,7 +1137,7 @@ class AgentAccessibilityService : AccessibilityService() {
         displayId: Int = android.view.Display.DEFAULT_DISPLAY,
     ): NodeActionResult {
         val connectionToken = serviceToken
-        val node = runAccessibilityQuery { findFocusedEditableNode(displayId) }
+        val node = runAccessibilityQuery(displayId) { findFocusedEditableNode(displayId) }
             ?: return NodeActionResult.failure("NO_FOCUSED_EDITABLE", "没有获得输入焦点的可编辑节点")
         return when (performNodeAction(node, AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id, connectionToken = connectionToken)) {
             ActionDispatch.ACCEPTED -> NodeActionResult.success(method = "ACTION_IME_ENTER")
@@ -1286,10 +1287,10 @@ class AgentAccessibilityService : AccessibilityService() {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, safeCursor)
         }
         val verifiedNode = if (node.isPassword) {
-            node.takeIf { runAccessibilityQuery { it.refresh() } == true }
+            node.takeIf { runAccessibilityQuery(displayId) { it.refresh() } == true }
         } else {
             verifyTextApplied(node, text, displayId) ?: run {
-                val refreshed = runAccessibilityQuery { node.refresh() } == true
+                val refreshed = runAccessibilityQuery(displayId) { node.refresh() } == true
                 AndroidAgentLogger.debug {
                     "Agent accessibility action=set_text outcome=unknown stage=verify " +
                         "refreshed=$refreshed showing_hint=${node.isShowingHintText} " +
@@ -1324,7 +1325,7 @@ class AgentAccessibilityService : AccessibilityService() {
         expectedText: String,
         displayId: Int,
     ): AccessibilityNodeInfo? {
-        fun probe(): AccessibilityNodeInfo? = runAccessibilityQuery {
+        fun probe(): AccessibilityNodeInfo? = runAccessibilityQuery(displayId) {
             if (originalNode.refresh() && originalNode.matchesAppliedText(expectedText)) {
                 return@runAccessibilityQuery originalNode
             }
@@ -1437,7 +1438,7 @@ class AgentAccessibilityService : AccessibilityService() {
         scope: NodeValidationScope = NodeValidationScope.DEFAULT,
         block: (IndexedNode) -> NodeActionResult,
     ): NodeActionResult {
-        val validation = runAccessibilityQuery { validateNode(snapshot, index, scope) }
+        val validation = runAccessibilityQuery(snapshot.displayId) { validateNode(snapshot, index, scope) }
             ?: return NodeActionResult.failure("SERVICE_TIMEOUT", "无障碍节点查询未完成")
         return when (validation) {
             is NodeValidation.Invalid -> validation.result
