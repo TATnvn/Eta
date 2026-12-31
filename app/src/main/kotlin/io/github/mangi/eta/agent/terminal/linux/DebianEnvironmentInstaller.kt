@@ -207,7 +207,6 @@ internal class DebianEnvironmentInstaller(
         }
         val parent = rootfs.parentFile ?: return false
         val temporaryRootfs = File(parent, "rootfs.installing")
-        val markerBody = "version=${artifact.version}\\ndistribution=debian\\nsha256=${artifact.sha256}\\n"
         val command = """
             ${AndroidBusyBox.discoveryScript()}
             [ -n "${'$'}eta_busybox" ] || exit 127
@@ -232,21 +231,7 @@ internal class DebianEnvironmentInstaller(
             "${'$'}eta_busybox" chmod 1777 "${'$'}eta_temporary/tmp"
             "${'$'}eta_busybox" rm -f "${'$'}eta_temporary/sdcard"
             "${'$'}eta_busybox" ln -s /storage/emulated/0 "${'$'}eta_temporary/sdcard"
-            cat > "${'$'}eta_temporary/etc/resolv.conf" <<'ETA_RESOLV_EOF'
-            nameserver 223.5.5.5
-            nameserver 119.29.29.29
-            nameserver 1.1.1.1
-            ETA_RESOLV_EOF
-            "${'$'}eta_busybox" mkdir -p "${'$'}eta_temporary/etc/apt/apt.conf.d" "${'$'}eta_temporary/usr/local/bin"
-            printf '%s\n' ${shellQuote(APT_NETWORK_CONFIG)} > "${'$'}eta_temporary/etc/apt/apt.conf.d/99eta-network" || exit 67
-            printf '%s\n' \
-              ${shellQuote("deb ${APT_MIRRORS.first().archiveBaseUrl} trixie main")} \
-              ${shellQuote("deb ${APT_MIRRORS.first().archiveBaseUrl} trixie-updates main")} \
-              ${shellQuote("deb ${APT_MIRRORS.first().securityBaseUrl} trixie-security main")} > "${'$'}eta_temporary/etc/apt/sources.list"
-            printf '%s\n' ${aptMirrorScriptLines()} > "${'$'}eta_temporary/usr/local/bin/eta-apt" || exit 67
-            "${'$'}eta_busybox" chmod 0755 "${'$'}eta_temporary/usr/local/bin/eta-apt"
-            printf ${shellQuote(markerBody)} > "${'$'}eta_temporary/${LinuxEnvironmentPaths.READY_MARKER}"
-            "${'$'}eta_busybox" chmod 0644 "${'$'}eta_temporary/${LinuxEnvironmentPaths.READY_MARKER}"
+            ${configureChroot(artifact)}
             "${'$'}eta_busybox" rm -rf "${'$'}eta_rootfs"
             "${'$'}eta_busybox" mv "${'$'}eta_temporary" "${'$'}eta_rootfs" || exit 69
         """.trimIndent()
@@ -255,7 +240,7 @@ internal class DebianEnvironmentInstaller(
             "Debian environment action=extract outcome=${if (result.exitCode == 0) "succeeded" else "failed"} " +
                 "exitCode=${result.exitCode} outputChars=${result.output.length}",
         )
-        return result.exitCode == 0
+        return result.exitCode == 0 && baseRootfsReady(rootfs)
     }
 
     private suspend fun installCommonTools(rootfs: File): InstallerCommandResult {
@@ -382,6 +367,27 @@ internal class DebianEnvironmentInstaller(
                 "Acquire::http::Timeout \"30\";\n" +
                 "Acquire::https::Timeout \"30\";\n" +
                 "Acquire::ForceIPv4 \"true\";"
+
+        // 多行配置不能改变外层 trimIndent 的缩进，否则 shell 会把后续命令当作 heredoc 内容。
+        internal fun configureChroot(artifact: VerifiedArtifact): String {
+            val mirror = APT_MIRRORS.first()
+            val network = APT_NETWORK_CONFIG.lineSequence().joinToString(" ", transform = ::shellQuote)
+            return """
+                "${'$'}eta_busybox" mkdir -p "${'$'}eta_temporary/etc/apt/apt.conf.d" "${'$'}eta_temporary/usr/local/bin" || exit 67
+                printf '%s\n' 'nameserver 223.5.5.5' 'nameserver 119.29.29.29' 'nameserver 1.1.1.1' \
+                  > "${'$'}eta_temporary/etc/resolv.conf" || exit 67
+                printf '%s\n' $network > "${'$'}eta_temporary/etc/apt/apt.conf.d/99eta-network" || exit 67
+                printf '%s\n' \
+                  ${shellQuote("deb ${mirror.archiveBaseUrl} trixie main")} \
+                  ${shellQuote("deb ${mirror.archiveBaseUrl} trixie-updates main")} \
+                  ${shellQuote("deb ${mirror.securityBaseUrl} trixie-security main")} > "${'$'}eta_temporary/etc/apt/sources.list" || exit 67
+                printf '%s\n' ${aptMirrorScriptLines()} > "${'$'}eta_temporary/usr/local/bin/eta-apt" || exit 67
+                "${'$'}eta_busybox" chmod 0755 "${'$'}eta_temporary/usr/local/bin/eta-apt" || exit 67
+                printf '%s\n' ${shellQuote("version=${artifact.version}")} 'distribution=debian' ${shellQuote("sha256=${artifact.sha256}")} \
+                  > "${'$'}eta_temporary/${LinuxEnvironmentPaths.READY_MARKER}" || exit 67
+                "${'$'}eta_busybox" chmod 0644 "${'$'}eta_temporary/${LinuxEnvironmentPaths.READY_MARKER}" || exit 67
+            """.trimIndent()
+        }
 
         /** 逐个尝试镜像并把成功者写回 sources.list，后续 apt 操作复用它。 */
         internal fun aptMirrorScript(): String = "#!/bin/sh\n${aptMirrorScriptBody()}"

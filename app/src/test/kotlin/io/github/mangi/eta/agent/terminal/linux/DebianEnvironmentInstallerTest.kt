@@ -15,6 +15,42 @@ class DebianEnvironmentInstallerTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
+    private fun configure(rootfs: File): Int {
+        val artifact = requireNotNull(DebianEnvironmentInstaller.artifactForAbis(listOf("arm64-v8a")))
+        val process = ProcessBuilder("sh", "-c", DebianEnvironmentInstaller.configureChroot(artifact))
+            .apply {
+                environment()["eta_busybox"] = "env" // Dispatch mkdir and chmod to the host utilities.
+                environment()["eta_temporary"] = rootfs.absolutePath
+            }.start()
+        return process.waitFor()
+    }
+
+    @Test
+    fun chrootWritesOnlyDnsToResolvConfAndCompletesConfiguration() {
+        val rootfs = temporaryFolder.newFolder("debian staging")
+        assertEquals(0, configure(rootfs))
+        assertEquals(
+            listOf("nameserver 223.5.5.5", "nameserver 119.29.29.29", "nameserver 1.1.1.1"),
+            rootfs.resolve("etc/resolv.conf").readLines(),
+        )
+        assertEquals(DebianEnvironmentInstaller.APT_NETWORK_CONFIG + "\n",
+            rootfs.resolve("etc/apt/apt.conf.d/99eta-network").readText())
+        assertEquals(3, rootfs.resolve("etc/apt/sources.list").readLines().size)
+        val helper = rootfs.resolve("usr/local/bin/eta-apt")
+        assertTrue(helper.canExecute())
+        assertEquals(DebianEnvironmentInstaller.aptMirrorScript().trimEnd() + "\n", helper.readText())
+        assertTrue(DebianEnvironmentInstaller.baseRootfsReady(rootfs))
+        assertTrue(rootfs.resolve(LinuxEnvironmentPaths.READY_MARKER).readLines().contains("version=13"))
+    }
+
+    @Test
+    fun failedConfigurationDoesNotPublishReadiness() {
+        val rootfs = temporaryFolder.newFolder("incomplete")
+        assertTrue(rootfs.resolve("etc/apt/sources.list").mkdirs())
+        assertTrue(configure(rootfs) != 0)
+        assertFalse(DebianEnvironmentInstaller.baseRootfsReady(rootfs))
+    }
+
     @Test
     fun artifactSelectionUsesPinnedTrixieIntegrityMetadata() {
         val artifact = DebianEnvironmentInstaller.artifactForAbis(
