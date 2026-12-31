@@ -130,11 +130,16 @@ internal class DisplayTask(
             virtual = target
             lastUse = SystemClock.elapsedRealtime()
             if (launch || present) needsLaunch = true
-            val result = if (target) {
-                main.release()
-                mainActive.value = false
-                privateGui.withAction { action(-it) }
-            } else main.withAction { mainActive.value = true; action(it) }
+            val result = try {
+                if (target) {
+                    main.release()
+                    mainActive.value = false
+                    privateGui.withAction { action(-it) }
+                } else main.withAction { mainActive.value = true; action(it) }
+            } catch (failure: Throwable) {
+                if (launch || present) releaseLocked()
+                throw failure
+            }
             if (launch || present) {
                 val ok = runCatching { JSONObject(result.content).optBoolean("ok") }.getOrDefault(false)
                 if (ok) {
@@ -160,18 +165,23 @@ internal class DisplayTask(
     private fun message(res: Int) = android.os.Handler(context.mainLooper).post {
         android.widget.Toast.makeText(context, res, android.widget.Toast.LENGTH_SHORT).show()
     }
-    fun take(display: Int, touch: ((DisplayCanvas) -> Unit)? = null) {
+    fun take(display: Int, frame: Long = canvas.snapshots.value.frameSequence, touch: ((DisplayCanvas) -> Unit)? = null) {
         if (!valid(display)) return
         manual = true
-        val frame = canvas.snapshots.value.frameSequence
         commands.launch {
             lock.withLock {
-                if (!valid(display)) return@withLock
+                if (!valid(display)) {
+                    if (!canvas.snapshots.value.userControlling) manual = false
+                    return@withLock
+                }
                 if (source == DisplaySource.LOCAL) main.controller.pause()
                 canvas.setUserControlling(true)
                 lastUse = SystemClock.elapsedRealtime()
                 if (touch != null) {
-                    if (DisplayPool.selected.value === this@DisplayTask && frame == canvas.snapshots.value.frameSequence) touch(canvas)
+                    if (DisplayPool.selected.value === this@DisplayTask && frame > 0 && frame == canvas.snapshots.value.frameSequence &&
+                        !context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) {
+                        runCatching { touch(canvas) }.onFailure { message(R.string.pc_touch_again) }
+                    }
                     else message(R.string.pc_touch_again)
                 }
             }

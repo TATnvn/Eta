@@ -38,7 +38,8 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.overlay.applyEvent
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunner
-import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.eta.agent.virtualdisplay.*
+import kotlinx.coroutines.flow.collectLatest
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
@@ -126,11 +127,41 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         }
         serviceScope.launch { guiControl.state.collect(::applyGuiControlState) }
         serviceScope.launch {
-            VirtualDisplayController.snapshots.collect { snapshot ->
-                if (overlayHost.updateVirtualDisplay(snapshot)) {
-                    displayedRun?.let(::syncActiveRunOverlayVisibility)
-                    publishExecutionState()
+            DisplayPool.selected.collectLatest { task ->
+                overlayHost.selectDisplay(task)
+                if (task == null) {
+                    applyGuiControlState(guiControl.state.value)
+                    return@collectLatest
                 }
+                val local = runs.get(task.id)
+                if (local != null) {
+                    local.hasUsedGuiOverlay = true
+                    overlayHost.overlayState = local.overlayState
+                }
+                overlayHost.showAmbient()
+                publishExecutionState()
+                task.canvas.snapshots.collect { snapshot ->
+                    if (DisplayPool.selected.value === task) overlayHost.updateVirtualDisplay(snapshot)
+                }
+            }
+        }
+        serviceScope.launch {
+            DisplayPool.expand.collect { task ->
+                if (task != null && DisplayPool.selected.value === task) overlayHost.openDisplay(task)
+            }
+        }
+        registerReceiver(screenReceiver, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }, android.content.Context.RECEIVER_NOT_EXPORTED)
+    }
+
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (DisplayPool.selected.value != null) {
+                if (intent.action == Intent.ACTION_SCREEN_OFF) overlayHost.removeAmbientWindows()
+                else overlayHost.showAmbient()
             }
         }
     }
@@ -164,8 +195,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     }
 
     override fun onDestroy() {
-        // 须在取消本服务的运行之前判断，取消后注册表里查不到自己的运行
-        val keepVirtualDisplay = guiOwnedOutsideRuntime()
+        unregisterReceiver(screenReceiver)
         destroyed = true
         if (activeInstance === this) activeInstance = null
         localPrefsListener?.let { listener ->
@@ -187,7 +217,6 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         resultIo.shutdownNow()
         mainHandler.removeCallbacksAndMessages(null)
         overlayHost.detachAndDestroy()
-        if (!keepVirtualDisplay) VirtualDisplayController.release(this)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
     }
@@ -585,7 +614,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             }
             runCatching {
                 run.overlayState = run.overlayState.applyEvent(event)
-                if (displayedRun === run && ownsGui && !run.session.isTerminal) {
+                val selected = DisplayPool.selected.value
+                if (selected?.id == run.runId) {
+                    overlayHost.overlayState = run.overlayState
+                } else if (selected == null && displayedRun === run && ownsGui && !run.session.isTerminal) {
                     overlayHost.overlayState = run.overlayState
                     syncActiveRunOverlayVisibility(run)
                 }
@@ -964,7 +996,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private fun requestSupplement(runId: String?, text: String) {
         val supplementText = text.trim()
         if (supplementText.isBlank()) return
-        val run = displayedRun?.takeIf { it.runId == runId } ?: return
+        val run = runId?.let(runs::get) ?: displayedRun?.takeIf { it.runId == runId } ?: return
         if (guiControl.state.value.userPaused && guiControl.state.value.ownerRunId == null) return
         overlayHost.setCapsuleInputMode(focusable = false)
         runs.get(run.runId)?.let { active ->
@@ -1055,6 +1087,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     private fun applyGuiControlState(guiState: GuiControlCoordinator.State) {
         if (destroyed) return
+        if (DisplayPool.selected.value != null) {
+            updateKeepScreenOn()
+            publishExecutionState()
+            return
+        }
         val owner = guiState.ownerRunId?.let(runs::get)
         if (owner != null) {
             owner.hasUsedGuiOverlay = true
@@ -1095,7 +1132,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         removeOverlayWindows()
         displayedRun?.completedContext = null
         displayedRun = run
-        overlayHost.resetExpansion()
+        if (DisplayPool.selected.value == null) overlayHost.resetExpansion()
     }
 
     private fun publishExecutionState() {
@@ -1232,7 +1269,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         overlayHost.overlayState = finalState
 
         val run = displayedRun
-        if (AgentOverlayVisibilityPolicy.shouldShowResultCard(
+        if (DisplayPool.selected.value == null && AgentOverlayVisibilityPolicy.shouldShowResultCard(
                 hasExecutedForegroundTool = run?.hasExecutedForegroundTool == true,
                 handoffSource = run?.request?.handoff?.source,
                 etaUiInForeground = MainActivity.isInForeground,
@@ -1253,7 +1290,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     }
 
     private fun removeAmbientWindows() {
-        overlayHost.removeAmbientWindows()
+        if (DisplayPool.selected.value == null) overlayHost.removeAmbientWindows()
     }
 
     private fun dismissAndStop() {
@@ -1262,20 +1299,15 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         displayedRun = null
         removeOverlayWindows()
         if (runs.all().isEmpty() && !guiControl.state.value.userPaused) {
-            if (!guiOwnedOutsideRuntime()) VirtualDisplayController.release(this)
             stopSelf()
         } else {
             publishExecutionState()
         }
     }
 
-    /** 手机操作权在本服务之外的运行手中（Eta MCP 服务的外部会话）时，虚拟屏归它使用，不能随本服务回收。 */
-    private fun guiOwnedOutsideRuntime(): Boolean =
-        guiControl.state.value.ownerRunId?.let { runs.get(it) == null } == true
-
     private fun removeOverlayWindows() {
         mainHandler.removeCallbacksAndMessages(hideToken)
-        overlayHost.removeAllWindows()
+        if (DisplayPool.selected.value == null) overlayHost.removeAllWindows()
     }
 
     private fun isMessageSenderAllowed(msg: Message): Boolean =

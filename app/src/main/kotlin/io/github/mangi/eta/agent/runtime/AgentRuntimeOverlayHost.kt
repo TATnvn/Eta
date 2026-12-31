@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -44,7 +45,7 @@ import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlaySpatialState
 import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
 import io.github.mangi.eta.agent.overlay.ui.ScreenCornerRadii
-import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.eta.agent.virtualdisplay.*
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
@@ -224,12 +225,34 @@ internal class AgentRuntimeOverlayHost(
         }
     }
 
+    private var displayTask by androidx.compose.runtime.mutableStateOf<DisplayTask?>(null)
+
+    fun selectDisplay(task: DisplayTask?) {
+        if (task === displayTask) return
+        displayTask?.canvas?.setStageExpanded(false)
+        if (isResultCardVisible) removeAllWindows()
+        setCapsuleInputMode(false)
+        displayTask = task
+        updateVirtualDisplay(task?.canvas?.snapshots?.value ?: VirtualDisplaySnapshot.Inactive)
+        if (task == null) resetExpansion() else {
+            task.canvas.setStageExpanded(capsuleExpanded.value)
+            if (DisplayPool.expand.value === task) openDisplay(task)
+        }
+    }
+
+    fun openDisplay(task: DisplayTask) {
+        if (displayTask !== task) return
+        showAmbient()
+        if (isCapsuleVisible) expandCapsule()
+        DisplayPool.expand.compareAndSet(task, null)
+    }
+
     fun updateVirtualDisplay(snapshot: VirtualDisplaySnapshot): Boolean {
         val wasActive = virtualDisplayState.value.active
         virtualDisplayState.value = snapshot
         if (wasActive != snapshot.active) {
             if (!snapshot.active) {
-                VirtualDisplayController.setStageExpanded(false)
+                displayTask?.canvas?.setStageExpanded(false)
                 cancelAutoSidePark()
             }
             if (capsuleView != null && !gestureEngine.isDragging) {
@@ -274,6 +297,8 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun showAmbient() {
+        if (displayTask != null && (serviceContext.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+                !serviceContext.getSystemService(android.os.PowerManager::class.java).isInteractive)) return
         if (capsuleView != null) return
         // TYPE_ACCESSIBILITY_OVERLAY 免 SYSTEM_ALERT_WINDOW 权限；仅回退态（无障碍未启用）才需检查
         if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) return
@@ -293,16 +318,20 @@ internal class AgentRuntimeOverlayHost(
 
         // ── 1. 常驻全屏视觉舞台：统一渲染边缘流光与多态浮窗，尺寸永不改变，彻底告别扩缩窗跳帧 ──
         val stage = createOverlayComposeView {
-            val controlRunId = currentDisplayedRun()?.runId
+            val task = displayTask
+            val controlRunId = task?.id ?: currentDisplayedRun()?.runId
+            val snapshot = virtualDisplayState.value
+            val displayId = snapshot.displayId
+            val localState = if (task != null && task.source != DisplaySource.LOCAL) AgentOverlayState.Initial else state.value
+            val shown = if (task == null) localState else localState.copy(
+                phase = if (snapshot.userControlling) AgentOverlayPhase.PAUSED else AgentOverlayPhase.RUNNING,
+            )
             Box(modifier = Modifier.fillMaxSize()) {
-                AgentOverlayGlow(
-                    state = state.value,
-                    corners = screenCornerRadii(),
-                    virtualDisplay = virtualDisplayState.value,
-                )
+                AgentOverlayGlow(state = shown, corners = screenCornerRadii(), virtualDisplay = snapshot)
                 AgentGestureOverlayLayer()
                 AgentOverlayCapsule(
-                    state = state.value,
+                    state = shown,
+                    displayTask = task,
                     spatialState = spatialState,
                     expanded = capsuleExpanded.value,
                     yielded = capsuleYielded.value,
@@ -311,32 +340,20 @@ internal class AgentRuntimeOverlayHost(
                     onTuckToEdge = ::tuckExpandedStageToEdge,
                     onRestoreTopCapsule = ::restoreExpandedStageToTopCapsule,
                     onCollapsedSettled = ::onCapsuleCollapsedSettled,
-                    onPause = {
-                        VirtualDisplayController.setUserControlling(false)
-                        onPause(controlRunId)
-                    },
-                    onResume = {
-                        VirtualDisplayController.setUserControlling(false)
-                        onResume()
-                    },
-                    onStop = { onStop(controlRunId) },
+                    onPause = { if (task != null) task.take(displayId) else onPause(controlRunId) },
+                    onResume = { if (task != null) task.resume(displayId) else onResume() },
+                    onStop = { if (task?.source == DisplaySource.REMOTE) task.endSession() else onStop(controlRunId) },
                     onSupplementModeChange = ::setCapsuleInputMode,
                     onSupplement = { onSupplement(controlRunId, it) },
-                    virtualDisplay = virtualDisplayState.value,
-                    onTakeOverVirtualDisplay = {
-                        VirtualDisplayController.setUserControlling(true)
-                        onPause(controlRunId)
+                    virtualDisplay = snapshot,
+                    onTakeOverVirtualDisplay = { task?.take(displayId) },
+                    onResumeVirtualDisplay = { task?.resume(displayId) },
+                    onFullscreenVirtualDisplay = { task?.handoff(displayId) },
+                    onTapVirtualCanvas = { frame, x, y, longPress ->
+                        task?.take(displayId, frame) { it.dispatchUserTapOnCanvas(x, y, longPress) }
                     },
-                    onResumeVirtualDisplay = {
-                        VirtualDisplayController.setUserControlling(false)
-                        onResume()
-                    },
-                    onFullscreenVirtualDisplay = ::requestFullscreenVirtualDisplay,
-                    onTapVirtualCanvas = { nx, ny, longPress ->
-                        VirtualDisplayController.dispatchUserTapOnCanvas(nx, ny, longPress)
-                    },
-                    onSwipeVirtualCanvas = { sx, sy, ex, ey, durationMs ->
-                        VirtualDisplayController.dispatchUserSwipeOnCanvas(sx, sy, ex, ey, durationMs)
+                    onSwipeVirtualCanvas = { frame, sx, sy, ex, ey, ms ->
+                        task?.take(displayId, frame) { it.dispatchUserSwipeOnCanvas(sx, sy, ex, ey, ms) }
                     },
                 )
             }
@@ -351,6 +368,7 @@ internal class AgentRuntimeOverlayHost(
             return
         }
         capsuleView = stage
+        DisplayPool.visible.value = true
         stageParams = stageLp
 
         // ── 2. 零绘制隐形触控热区代理：仅覆盖收起态卡片局部范围，透明无画面，移位与缩放对肉眼完全不可见 ──
@@ -383,14 +401,8 @@ internal class AgentRuntimeOverlayHost(
                 state = state.value,
                 onClose = { onDismissResult(resultRun) },
                 onOpenEta = { onOpenEtaFromResult(resultRun) },
-                hasVirtualDisplayApp = virtualDisplayState.value.active &&
-                    virtualDisplayState.value.packageName.isNotBlank(),
-                onOpenVirtualApp = {
-                    thread(name = "eta-vd-result-handoff", isDaemon = true) {
-                        VirtualDisplayController.handoffToMainDisplay(serviceContext)
-                        mainHandler.post { onDismissResult(resultRun) }
-                    }
-                },
+                hasVirtualDisplayApp = false,
+                onOpenVirtualApp = {},
             )
         }
         val lp = resultCardLayoutParams()
@@ -433,6 +445,7 @@ internal class AgentRuntimeOverlayHost(
         removeViewSafely(capsuleView)
         touchProxyView = null
         capsuleView = null
+        DisplayPool.visible.value = false
         touchProxyParams = null
         stageParams = null
     }
@@ -470,7 +483,7 @@ internal class AgentRuntimeOverlayHost(
             spatialState.stageOriginAnchor = current
             spatialState.snapToAnchor(current, virtualDisplayState.value.active)
         }
-        VirtualDisplayController.setStageExpanded(virtualDisplayState.value.active)
+        displayTask?.canvas?.setStageExpanded(virtualDisplayState.value.active)
         capsuleExpanded.value = true
         syncOverlayWindowFlagsAndProxy()
     }
@@ -525,7 +538,7 @@ internal class AgentRuntimeOverlayHost(
     private fun onCapsuleCollapsedSettled() {
         if (!capsuleExpanded.value) {
             isCollapsingStage = false
-            VirtualDisplayController.setStageExpanded(false)
+            displayTask?.canvas?.setStageExpanded(false)
             syncOverlayWindowFlagsAndProxy()
         }
     }
@@ -718,16 +731,6 @@ internal class AgentRuntimeOverlayHost(
             wm.removeView(view)
         } catch (failure: RuntimeException) {
             AndroidAgentLogger.debug { "Agent runtime overlay view already detached: type=${failure.safeLogType()}" }
-        }
-    }
-
-    private fun requestFullscreenVirtualDisplay() {
-        isCollapsingStage = false
-        capsuleExpanded.value = false
-        setCapsuleInputMode(focusable = false)
-        VirtualDisplayController.setStageExpanded(false)
-        thread(name = "eta-vd-fullscreen-handoff", isDaemon = true) {
-            VirtualDisplayController.handoffToMainDisplay(serviceContext)
         }
     }
 

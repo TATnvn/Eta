@@ -49,4 +49,5 @@
     <string name="pc_unavailable">虛擬螢幕無法使用</string>
     <string name="pc_retry_now">立即重試</string>
     <string name="pc_update">更新金鑰</string>
+    <string name="pc_return">交還</string>
 </resources>

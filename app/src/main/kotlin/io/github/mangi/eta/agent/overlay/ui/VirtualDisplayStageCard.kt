@@ -159,10 +159,12 @@ internal fun VirtualDisplayStageSection(
     onTakeOver: () -> Unit,
     onResumeAuto: () -> Unit,
     onFullscreen: () -> Unit,
-    onTapCanvas: (Float, Float, Boolean) -> Unit,
-    onSwipeCanvas: (Float, Float, Float, Float, Int) -> Unit,
+    onTapCanvas: (Long, Float, Float, Boolean) -> Unit,
+    onSwipeCanvas: (Long, Float, Float, Float, Float, Int) -> Unit,
     modifier: Modifier = Modifier,
+    external: Boolean = false,
 ) {
+    val latestFrame = androidx.compose.runtime.rememberUpdatedState(snapshot.frameSequence)
     val frameShape = RoundedCornerShape(StageCanvasCorner)
     val borderColor = if (snapshot.userControlling || isPaused) {
         accent.copy(alpha = 0.42f)
@@ -189,6 +191,7 @@ internal fun VirtualDisplayStageSection(
                     val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val frameAtDown = latestFrame.value
                         down.consume()
                         val startPos = down.position
                         val downAt = SystemClock.uptimeMillis()
@@ -209,12 +212,10 @@ internal fun VirtualDisplayStageSection(
 
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         val h = size.height.toFloat().coerceAtLeast(1f)
-                        if (!snapshot.userControlling && !isPaused) {
-                            onTakeOver()
-                        }
                         val elapsed = (SystemClock.uptimeMillis() - downAt).toInt()
                         if (dragged) {
                             onSwipeCanvas(
+                                frameAtDown,
                                 (startPos.x / w).coerceIn(0f, 1f),
                                 (startPos.y / h).coerceIn(0f, 1f),
                                 (lastPos.x / w).coerceIn(0f, 1f),
@@ -223,6 +224,7 @@ internal fun VirtualDisplayStageSection(
                             )
                         } else {
                             onTapCanvas(
+                                frameAtDown,
                                 (lastPos.x / w).coerceIn(0f, 1f),
                                 (lastPos.y / h).coerceIn(0f, 1f),
                                 elapsed >= longPressTimeoutMs,
@@ -292,7 +294,7 @@ internal fun VirtualDisplayStageSection(
             StagePillButton(
                 label = stringResource(
                     if (snapshot.userControlling || isPaused) {
-                        R.string.overlay_virtual_continue
+                        if (external) R.string.pc_return else R.string.overlay_virtual_continue
                     } else {
                         R.string.overlay_virtual_takeover
                     },
@@ -305,7 +307,7 @@ internal fun VirtualDisplayStageSection(
             )
             Spacer(Modifier.width(6.dp))
             StagePillButton(
-                label = stringResource(R.string.overlay_virtual_fullscreen),
+                label = stringResource(if (external) R.string.pc_move else R.string.overlay_virtual_fullscreen),
                 highlighted = false,
                 accent = accent,
                 onClick = onFullscreen,

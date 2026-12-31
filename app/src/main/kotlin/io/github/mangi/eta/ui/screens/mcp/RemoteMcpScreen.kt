@@ -74,6 +74,7 @@ internal fun RemoteMcpScreen(onPush: (AppRoute) -> Unit, onPop: () -> Unit) {
     var confirm by remember { mutableStateOf<PcPair?>(null) }
     var forget by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(false) }
+    var showPreviews by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf(false) }
     val sessions by PcLink.sessions.collectAsStateWithLifecycle()
     val calls by PcLink.calls.collectAsStateWithLifecycle()
@@ -82,7 +83,8 @@ internal fun RemoteMcpScreen(onPush: (AppRoute) -> Unit, onPop: () -> Unit) {
     LifecycleResumeEffect(Unit) {
         DisplayPool.capacity(context)
         enabled = Prefs.isEnabled(Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED)
-        onPauseOrDispose { }
+        showPreviews = !context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        onPauseOrDispose { showPreviews = false }
     }
     val active by remember(sessions) {
         if (sessions.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList<PcSession>())
@@ -130,18 +132,29 @@ internal fun RemoteMcpScreen(onPush: (AppRoute) -> Unit, onPop: () -> Unit) {
                     }
                     Panel.SESSION -> selected?.let { session ->
                         val tool by session.active.collectAsStateWithLifecycle()
-                        BasicComponent(title = session.label, summary = session.sid + if (tool.isBlank()) "" else "\n" + toolDisplayName(tool))
+                        val age by produceState(0L, session, tool) {
+                            while (tool.isNotBlank()) {
+                                value = (android.os.SystemClock.elapsedRealtime() - session.started).coerceAtLeast(0L)
+                                kotlinx.coroutines.delay(1000)
+                            }
+                        }
+                        BasicComponent(title = session.label, summary = session.sid + if (tool.isBlank()) "" else
+                            "\n" + toolDisplayName(tool) + " · ${age / 1000} s")
                         if (session in sessions) {
                             val task by session.task.collectAsStateWithLifecycle()
                             task?.let { t ->
                                 val snapshot by t.canvas.snapshots.collectAsStateWithLifecycle()
-                                if (snapshot.active) {
+                                if (snapshot.active && showPreviews) {
                                     val id = snapshot.displayId
                                     key(t, id) {
+                                        DisposableEffect(t, id) {
+                                            t.canvas.setStageExpanded(true)
+                                            onDispose { t.canvas.setStageExpanded(false) }
+                                        }
                                         VirtualDisplayStageSection(snapshot, MiuixTheme.colorScheme.primary, snapshot.userControlling,
                                             { t.take(id) }, { t.resume(id) }, { t.handoff(id) },
-                                            { x, y, long -> t.take(id) { it.dispatchUserTapOnCanvas(x,y,long) } },
-                                            { x,y,u,v,ms -> t.take(id) { it.dispatchUserSwipeOnCanvas(x,y,u,v,ms) } })
+                                            { frame, x, y, long -> t.take(id, frame) { it.dispatchUserTapOnCanvas(x,y,long) } },
+                                            { frame, x,y,u,v,ms -> t.take(id, frame) { it.dispatchUserSwipeOnCanvas(x,y,u,v,ms) } }, external = true)
                                     }
                                     BasicComponent(title = stringResource(R.string.pc_release), onClick = { t.release(id) })
                                 }
@@ -192,13 +205,13 @@ internal fun RemoteMcpScreen(onPush: (AppRoute) -> Unit, onPop: () -> Unit) {
                 Card(modifier = inset) {
                     if (active.isEmpty()) ListEmptyState(title = stringResource(R.string.pc_waiting))
                     active.forEach { session -> key(session) {
-                        SessionRow(session) { selected = session; panel = Panel.SESSION }
+                        SessionRow(session, showPreviews) { selected = session; panel = Panel.SESSION }
                     } }
                     val idle = sessions - active.toSet()
                     if (idle.isNotEmpty()) {
                         BasicComponent(title = stringResource(R.string.pc_recent) + " · ${idle.size}", onClick = { recent = !recent })
                         if (recent) idle.forEach { session -> key(session) {
-                            SessionRow(session) { selected = session; panel = Panel.SESSION }
+                            SessionRow(session, showPreviews) { selected = session; panel = Panel.SESSION }
                         } }
                     }
                 }
@@ -221,7 +234,7 @@ internal fun RemoteMcpScreen(onPush: (AppRoute) -> Unit, onPop: () -> Unit) {
 private fun okhttp3.HttpUrl.authorityText() = toString().removePrefix("https://").substringBefore('/')
 
 @Composable
-private fun SessionRow(session: PcSession, details: () -> Unit) {
+private fun SessionRow(session: PcSession, showPreviews: Boolean, details: () -> Unit) {
     val task by session.task.collectAsStateWithLifecycle()
     val tool by session.active.collectAsStateWithLifecycle()
     val current = task
@@ -236,10 +249,14 @@ private fun SessionRow(session: PcSession, details: () -> Unit) {
         else -> ""
     }
     BasicComponent(title = title, summary = listOf(session.label.takeUnless { it == title }, status).filterNotNull().joinToString(" · "),
-        startAction = { if (snap?.active == true) VirtualDisplayMicroLens(snap, MiuixTheme.colorScheme.primary, Modifier.size(42.dp)) },
+        startAction = {
+            if (showPreviews && snap?.active == true) {
+                VirtualDisplayMicroLens(snap, MiuixTheme.colorScheme.primary, Modifier.size(42.dp))
+            }
+        },
         onClick = {
             if (current != null && snap?.active == true) {
-                DisplayPool.select(current, true)
+                DisplayPool.select(current, open = DisplayPool.visible.value)
                 if (!DisplayPool.visible.value) details()
             } else details()
         })

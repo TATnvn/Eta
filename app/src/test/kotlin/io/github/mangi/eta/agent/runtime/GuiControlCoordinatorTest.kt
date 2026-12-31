@@ -13,6 +13,28 @@ import org.junit.Test
 
 class GuiControlCoordinatorTest {
     @Test
+    fun handoffNeverQueuesOrStealsThePhysicalDisplay() {
+        val main = GuiControlCoordinator()
+        val local = main.openRun("local", AgentRunController())
+        val remote = main.openRun("remote", AgentRunController())
+        try {
+            local.withAction { Unit }
+            assertNull(remote.tryAction { true })
+            assertEquals("local", main.state.value.ownerRunId)
+            local.release()
+            assertEquals(true, remote.tryAction { true })
+            assertNull(main.state.value.ownerRunId)
+            assertTrue(runCatching { remote.tryAction<Boolean> { error("move failed") } }.isFailure)
+            assertEquals(true, local.tryAction { true })
+            remote.close()
+            assertNull(remote.tryAction { true })
+        } finally {
+            local.close()
+            remote.close()
+        }
+    }
+
+    @Test
     fun ownershipSpansActionsAndWaitersEnterInOrderAfterRelease() {
         val coordinator = GuiControlCoordinator()
         val a = coordinator.openRun("a", AgentRunController())

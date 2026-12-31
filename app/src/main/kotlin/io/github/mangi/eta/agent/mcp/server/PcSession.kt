@@ -82,7 +82,9 @@ internal class PcSession(private val context: Context, val sid: String, val labe
     private val main = GuiControlCoordinator.shared.openRun(id, controller)
     private val lock = ReentrantLock(true)
     @Volatile var lastUse = SystemClock.elapsedRealtime()
-    val active = kotlinx.coroutines.flow.MutableStateFlow("")
+    val active = MutableStateFlow("")
+    @Volatile var started = 0L
+        private set
     val task = kotlinx.coroutines.flow.MutableStateFlow<io.github.mangi.eta.agent.virtualdisplay.DisplayTask?>(null)
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val busy = task.flatMapLatest { current ->
@@ -122,6 +124,7 @@ internal class PcSession(private val context: Context, val sid: String, val labe
         lock.lockInterruptibly()
         try {
             controller.throwIfCancelled()
+            started = SystemClock.elapsedRealtime()
             active.value = name
             val exposed = pcFunctions(context)[name] ?: return pcError("TOOL_NOT_AVAILABLE")
             val op = AgentConsolidatedTools.resolve(name, args) as? AgentConsolidatedTools.Resolution.Matched

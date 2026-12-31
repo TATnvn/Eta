@@ -209,8 +209,8 @@ internal class AppLaunchTools(
         } else {
             true
         }
-        setActiveDisplayId(Display.DEFAULT_DISPLAY)
         val ok = !wasVirtual || presented
+        if (ok) setActiveDisplayId(Display.DEFAULT_DISPLAY)
         return JSONObject()
             .put("ok", ok)
             .put("tool", "present_to_user")

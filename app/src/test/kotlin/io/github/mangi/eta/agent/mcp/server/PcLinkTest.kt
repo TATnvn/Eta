@@ -5,6 +5,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PcLinkTest {
+    @Test fun shrinkingDoesNotEvictOrAdmitAnotherScreen() {
+        val pool = DisplayLeases()
+        assertTrue(pool.screen("local", 2))
+        assertTrue(pool.screen("remote", 2))
+        assertTrue(pool.screen("local", 1))
+        assertTrue(pool.screen("remote", 1))
+        assertFalse(pool.screen("lan", 1))
+        pool.release("remote")
+        assertFalse(pool.screen("lan", 1))
+        pool.release("local")
+        assertTrue(pool.screen("lan", 1))
+        assertTrue(pool.screen("local", 2))
+    }
+
+    @Test fun pairAcceptsHostOrCompleteSecureEndpoint() {
+        val full = "wss://example.org:22225/v1/devices/ws"
+        assertEquals(full, PcLink.normalize(" example.org:22225/ "))
+        assertEquals(full, PcLink.normalize(full))
+        assertTrue(runCatching { PcLink.normalize("ws://example.org") }.isFailure)
+    }
+
     @Test fun neverFallBackToMainForBackgroundLaunch() {
         for (mode in listOf("virtual", " Background ")) {
             assertNull(pcLaunchVirtual(mode, enabled = false, wasBackground = false))

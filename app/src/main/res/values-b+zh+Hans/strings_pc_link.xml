@@ -49,4 +49,5 @@
     <string name="pc_unavailable">虚拟屏不可用</string>
     <string name="pc_retry_now">立即重试</string>
     <string name="pc_update">更新密钥</string>
+    <string name="pc_return">交还</string>
 </resources>

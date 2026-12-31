@@ -496,7 +496,7 @@ internal open class DisplayCanvas(
         val x = (normalizedX.coerceIn(0f, 1f) * (snapshot.width - 1)).roundToInt()
         val y = (normalizedY.coerceIn(0f, 1f) * (snapshot.height - 1)).roundToInt()
         emitTapEffect(x, y, longPress = longPress)
-        thread(name = "eta-vd-user-tap", isDaemon = true) {
+        run { // Serialized by DisplayTask with resume, handoff and release.
             val duration = if (longPress) 650L else 55L
             val dispatched = AgentAccessibilityService.current()
                 ?.gestureTap(x.toFloat(), y.toFloat(), durationMs = duration, displayId = snapshot.displayId)
@@ -533,7 +533,7 @@ internal open class DisplayCanvas(
         val y2 = (endY.coerceIn(0f, 1f) * (snapshot.height - 1)).roundToInt()
         val safeDuration = durationMs.coerceIn(140, 1_000)
         emitSwipeEffect(x1, y1, x2, y2, safeDuration)
-        thread(name = "eta-vd-user-swipe", isDaemon = true) {
+        run { // Serialized by DisplayTask with resume, handoff and release.
             val dispatched = AgentAccessibilityService.current()
                 ?.gestureSwipe(
                     x1.toFloat(),

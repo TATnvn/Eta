@@ -83,7 +83,8 @@ import io.github.mangi.eta.agent.overlay.OverlayAnchor
 import io.github.mangi.eta.agent.overlay.OverlayDockEdge
 import io.github.mangi.eta.agent.overlay.OverlayRect
 import io.github.mangi.eta.agent.overlay.localizedText
-import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
+import io.github.mangi.eta.agent.virtualdisplay.*
+import androidx.compose.runtime.collectAsState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -124,12 +125,13 @@ internal fun AgentOverlayCapsule(
     onStop: () -> Unit,
     onSupplementModeChange: (Boolean) -> Unit,
     onSupplement: (String) -> Unit,
+    displayTask: DisplayTask? = null,
     virtualDisplay: VirtualDisplaySnapshot = VirtualDisplaySnapshot.Inactive,
     onTakeOverVirtualDisplay: () -> Unit = {},
     onResumeVirtualDisplay: () -> Unit = {},
     onFullscreenVirtualDisplay: () -> Unit = {},
-    onTapVirtualCanvas: (Float, Float, Boolean) -> Unit = { _, _, _ -> },
-    onSwipeVirtualCanvas: (Float, Float, Float, Float, Int) -> Unit = { _, _, _, _, _ -> },
+    onTapVirtualCanvas: (Long, Float, Float, Boolean) -> Unit = { _, _, _, _ -> },
+    onSwipeVirtualCanvas: (Long, Float, Float, Float, Float, Int) -> Unit = { _, _, _, _, _, _ -> },
 ) {
     if (virtualDisplay.materializingToMain) return
 
@@ -141,8 +143,8 @@ internal fun AgentOverlayCapsule(
         label = "overlay_entrance",
     )
 
-    var supplementMode by remember { mutableStateOf(false) }
-    val supplementText = remember { TextFieldState() }
+    var supplementMode by remember(displayTask) { mutableStateOf(false) }
+    val supplementText = remember(displayTask) { TextFieldState() }
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -199,7 +201,11 @@ internal fun AgentOverlayCapsule(
     )
 
     val accent by animateColorAsState(overlayPhaseAccent(state.phase), tween(240), label = "capsule_accent")
-    val statusText = state.status.localizedText()
+    val tasks by DisplayPool.tasks.collectAsState()
+    val statusText = if (displayTask == null || !virtualDisplay.active) state.status.localizedText() else {
+        val title = displayTask.caption(virtualDisplay)
+        title + if (tasks.size > 1) "  +${tasks.size - 1}" else ""
+    }
     val isPeekAnchor = spatialState.anchor is OverlayAnchor.EdgePeek
     val isDockedAtSide = spatialState.anchor !is OverlayAnchor.TopCenter
     val accessibilityLabel = stringResource(
@@ -349,6 +355,8 @@ internal fun AgentOverlayCapsule(
             stageContent = if (showStageContent) {
                 {
                     ExpandedStagePanel(
+                        task = displayTask,
+                        tasks = tasks,
                         state = state,
                         statusText = statusText,
                         accent = accent,
@@ -606,6 +614,8 @@ private fun CollapsedCapsuleRow(
 
 @Composable
 private fun ExpandedStagePanel(
+    task: DisplayTask?,
+    tasks: List<DisplayTask>,
     state: AgentOverlayState,
     statusText: String,
     accent: Color,
@@ -625,8 +635,8 @@ private fun ExpandedStagePanel(
     onTakeOverVirtualDisplay: () -> Unit,
     onResumeVirtualDisplay: () -> Unit,
     onFullscreenVirtualDisplay: () -> Unit,
-    onTapVirtualCanvas: (Float, Float, Boolean) -> Unit,
-    onSwipeVirtualCanvas: (Float, Float, Float, Float, Int) -> Unit,
+    onTapVirtualCanvas: (Long, Float, Float, Boolean) -> Unit,
+    onSwipeVirtualCanvas: (Long, Float, Float, Float, Float, Int) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -651,8 +661,12 @@ private fun ExpandedStagePanel(
         Column(
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
         ) {
+            val local = task == null || task.source == DisplaySource.LOCAL
             if (virtualDisplay.active && !supplementMode) {
+                if (tasks.size > 1) DisplayTabs(tasks, task, accent)
+                androidx.compose.runtime.key(task, virtualDisplay.displayId) {
                 VirtualDisplayStageSection(
+                    external = !local,
                     snapshot = virtualDisplay,
                     accent = accent,
                     isPaused = state.phase == AgentOverlayPhase.PAUSED,
@@ -662,6 +676,7 @@ private fun ExpandedStagePanel(
                     onTapCanvas = onTapVirtualCanvas,
                     onSwipeCanvas = onSwipeVirtualCanvas,
                 )
+                }
                 Spacer(Modifier.height(10.dp))
             }
             if (supplementMode) {
@@ -678,20 +693,28 @@ private fun ExpandedStagePanel(
                         Alignment.CenterHorizontally,
                     ),
                 ) {
-                    CapsuleAction(
+                    if (!local && task != null) {
+                        CapsuleAction(
+                            icon = MiuixIcons.Symbol.Close,
+                            label = stringResource(R.string.pc_release),
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            onClick = { task.release(virtualDisplay.displayId) },
+                        )
+                    }
+                    if (local) CapsuleAction(
                         icon = MiuixIcons.Symbol.Edit,
                         label = stringResource(R.string.overlay_supplement),
                         tint = MiuixTheme.colorScheme.onSurface,
                         onClick = onEnterSupplement,
                     )
-                    if (state.phase == AgentOverlayPhase.RUNNING) {
+                    if (local && state.phase == AgentOverlayPhase.RUNNING) {
                         CapsuleAction(
                             icon = MiuixIcons.Symbol.Pause,
                             label = stringResource(R.string.overlay_pause),
                             tint = MiuixTheme.colorScheme.onSurface,
                             onClick = onPause,
                         )
-                    } else if (state.phase == AgentOverlayPhase.PAUSED) {
+                    } else if (local && state.phase == AgentOverlayPhase.PAUSED) {
                         CapsuleAction(
                             icon = MiuixIcons.Symbol.Play,
                             label = stringResource(R.string.overlay_resume),
@@ -713,9 +736,9 @@ private fun ExpandedStagePanel(
                         tint = MiuixTheme.colorScheme.onSurface,
                         onClick = onTuckToEdge,
                     )
-                    CapsuleAction(
+                    if (task?.source != DisplaySource.LAN) CapsuleAction(
                         icon = MiuixIcons.Symbol.Close,
-                        label = stringResource(R.string.action_stop),
+                        label = stringResource(if (local) R.string.action_stop else R.string.pc_end),
                         tint = MiuixTheme.colorScheme.error,
                         onClick = onStop,
                     )
