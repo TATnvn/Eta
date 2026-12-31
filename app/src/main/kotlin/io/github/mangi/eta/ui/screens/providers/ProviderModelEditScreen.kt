@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -85,7 +86,6 @@ internal fun ProviderModelEditScreen(
     modelId: String?,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
     val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = null)
     var deleted by remember(providerId, modelId) { mutableStateOf(false) }
 
@@ -140,11 +140,12 @@ internal fun ProviderModelEditScreen(
         return
     }
 
-    val initialModel = remember(provider.id, existingModel?.id, isNew) {
+    val defaultDisplayName = stringResource(R.string.page_custom_model_25be0f)
+    val initialModel = remember(provider.id, existingModel?.id, isNew, defaultDisplayName) {
         existingModel ?: Model(
             id = "",
             modelId = "",
-            displayName = context.getString(R.string.page_custom_model_25be0f),
+            displayName = defaultDisplayName,
         )
     }
     ProviderModelEditContent(
@@ -170,6 +171,7 @@ private fun ProviderModelEditContent(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val providerProtocol = provider.effectiveProtocol()
     val allowProtocolOverride = provider.supportsModelProtocolOverride()
@@ -182,9 +184,8 @@ private fun ProviderModelEditContent(
     val effectiveModelProtocol = if (allowProtocolOverride) (protocolOverride ?: providerProtocol) else providerProtocol
     val vertexGemini = effectiveModelProtocol.isVertexAi
     val nativeGemini = effectiveModelProtocol == ApiProtocol.GEMINI_INTERACTIONS || vertexGemini
-    val initialCapabilities = remember(initialModel, vertexGemini, nativeGemini, effectiveModelProtocol) {
+    val initialCapabilities = remember(initialModel, nativeGemini, effectiveModelProtocol) {
         when {
-            vertexGemini -> GeminiModelCapabilities.resolveVertexReasoning(initialModel)
             nativeGemini -> GeminiModelCapabilities.resolveReasoning(initialModel)
             effectiveModelProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT ->
                 GeminiModelCapabilities.resolveGenerateContentReasoning(initialModel)
@@ -239,7 +240,6 @@ private fun ProviderModelEditContent(
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     val availableEfforts = when {
-        vertexGemini -> GeminiModelCapabilities.requestReasoningCapabilities(modelIdState.text.toString()).supportedEfforts
         nativeGemini -> GeminiModelCapabilities.configurableEfforts
         else -> editableReasoningEfforts
     }
@@ -276,9 +276,9 @@ private fun ProviderModelEditContent(
     val modelIdError = if (
         vertexGemini &&
         modelIdState.text.isNotBlank() &&
-        !GeminiModelCapabilities.isGemini4(modelIdState.text.toString())
+        !GeminiModelCapabilities.isValidModelId(modelIdState.text.toString())
     ) {
-        stringResource(R.string.provider_i18n_vertex_gemini4_only)
+        stringResource(R.string.provider_url_vertex_model_invalid)
     } else {
         null
     }
@@ -352,7 +352,7 @@ private fun ProviderModelEditContent(
                     RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
                     Toast.makeText(
                         context,
-                        context.getString(R.string.provider_model_saved, saved.displayName),
+                        resources.getString(R.string.provider_model_saved, saved.displayName),
                         Toast.LENGTH_SHORT,
                     ).show()
                     onBack()
@@ -361,7 +361,7 @@ private fun ProviderModelEditContent(
                 } catch (throwable: Throwable) {
                     Toast.makeText(
                         context,
-                        throwable.message ?: context.getString(R.string.page_save_failed_40525a),
+                        throwable.message ?: resources.getString(R.string.page_save_failed_40525a),
                         Toast.LENGTH_SHORT,
                     ).show()
                 } finally {
@@ -381,7 +381,7 @@ private fun ProviderModelEditContent(
                     showDeleteDialog = false
                     Toast.makeText(
                         context,
-                        context.getString(R.string.provider_model_deleted, initialModel.displayName),
+                        resources.getString(R.string.provider_model_deleted, initialModel.displayName),
                         Toast.LENGTH_SHORT,
                     ).show()
                     onDeleted()
@@ -391,7 +391,7 @@ private fun ProviderModelEditContent(
                     showDeleteDialog = false
                     Toast.makeText(
                         context,
-                        throwable.message ?: context.getString(R.string.provider_delete_failed),
+                        throwable.message ?: resources.getString(R.string.provider_delete_failed),
                         Toast.LENGTH_SHORT,
                     ).show()
                 } finally {
@@ -416,7 +416,6 @@ private fun ProviderModelEditContent(
     }
     val effortHelp = stringResource(
         when {
-            vertexGemini -> R.string.provider_i18n_vertex_effort_help
             nativeGemini -> R.string.provider_i18n_gemini_effort_help
             else -> R.string.ui_only_check_the_ranges_actually_supported_by_the_mode_2c343d
         },

@@ -81,7 +81,7 @@ import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Reset
-import top.yukonga.miuix.kmp.icon.symbol.Security2
+import top.yukonga.miuix.kmp.icon.symbol.SecurityCheck
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -347,7 +347,7 @@ internal fun AcpArmorPillChip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.Security2),
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.SecurityCheck),
             contentDescription = null,
             modifier = Modifier.size(14.dp),
             tint = contentColor,

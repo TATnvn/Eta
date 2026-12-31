@@ -20,9 +20,13 @@ internal class AgentContextSession(
     private val roleplay: Boolean = false,
     private val mainToolsProvider: () -> List<AgentToolDefinition> = ::emptyList,
     private val mainSessionId: String = operationId,
+    private val toolResultImagesProvider: () -> Map<String, List<AgentModelClient.ModelImage>> = ::emptyMap,
     private val messageProjector: ((List<AgentMessage>) -> List<AgentMessage>)? = null,
     private val enableCacheReuse: Boolean = false,
     private val subagentsDigestProvider: (() -> String)? = null,
+    private val onCompacted: () -> Unit = {},
+    private val summaryRetry: io.github.mangi.eta.agent.model.provider.AgentModelRetry =
+        AgentContextSummarizer.defaultRetry(),
 ) {
     private val contextWindow = config.knownContextWindow
     private var inputTokens: Int? = null
@@ -70,7 +74,7 @@ internal class AgentContextSession(
         )
     }
 
-    fun compact(force: Boolean = false, final: Boolean = false) {
+    fun compact(force: Boolean = false, final: Boolean = false, retainRecentTail: Boolean = true) {
         val before = inputTokens
         if (SignedToolContext.hasPendingResponse(messages)) {
             if (force) {
@@ -89,9 +93,9 @@ internal class AgentContextSession(
                 committedSnapshot = createSnapshot(messages)
                 onEvent(
                     AgentEvent.ContextCompaction(
-                        operationId,
-                        "failed",
-                        before,
+                        operationId = operationId,
+                        phase = AgentEvent.ContextCompaction.PHASE_FAILED,
+                        tokensBefore = before,
                         reasonCode = "CONTEXT_CHECKPOINT_FAILED",
                     ),
                 )
@@ -108,12 +112,15 @@ internal class AgentContextSession(
                 roleplay = roleplay,
                 mainTools = mainToolsProvider(),
                 mainSessionId = mainSessionId,
+                mainToolResultImages = toolResultImagesProvider(),
                 messageProjector = messageProjector,
                 enableCacheReuse = enableCacheReuse,
                 subagentsDigestProvider = subagentsDigestProvider,
+                summaryRetry = summaryRetry,
             ).compactWithOutcome(
                 messages,
                 systemCount,
+                retainRecentTail = retainRecentTail,
             )
             val candidate = outcome.messages
             runController.throwIfCancelled()
@@ -128,6 +135,7 @@ internal class AgentContextSession(
             messages.clear()
             messages.addAll(candidate)
             inputTokens = null
+            onCompacted()
             onEvent(
                 AgentEvent.ContextCompaction(
                     operationId = operation,
@@ -141,12 +149,14 @@ internal class AgentContextSession(
             )
         } catch (failure: Exception) {
             runController.throwIfCancelled()
+            val modelFailure = failure as? AgentModelFailure
             onEvent(
                 AgentEvent.ContextCompaction(
-                    operation,
-                    "failed",
-                    before,
-                    reasonCode = (failure as? AgentModelFailure)?.code ?: "CONTEXT_SUMMARY_FAILED",
+                    operationId = operation,
+                    phase = AgentEvent.ContextCompaction.PHASE_FAILED,
+                    tokensBefore = before,
+                    reasonCode = modelFailure?.code ?: "CONTEXT_SUMMARY_FAILED",
+                    errorDetail = modelFailure?.message.orEmpty(),
                 ),
             )
             if (!final) throw failure

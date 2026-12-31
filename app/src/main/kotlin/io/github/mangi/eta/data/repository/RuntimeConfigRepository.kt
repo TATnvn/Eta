@@ -376,7 +376,6 @@ internal object RuntimeConfigRepository {
             return model.reasoningCapabilities
         }
         if (effectiveProtocol.isGemini) {
-            if (effectiveProtocol.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             if (effectiveProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT) {
                 return GeminiModelCapabilities.resolveGenerateContentReasoning(model)
             }

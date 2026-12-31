@@ -9,6 +9,7 @@ import io.github.mangi.eta.data.model.AntigravityAcpProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.ProviderTypes
 import io.github.mangi.eta.data.model.configuredProtocol
+import io.github.mangi.eta.data.model.withEnabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +37,18 @@ class AntigravityAcpTest {
             "https://eta.example.com:22225/v1/models",
             ProviderUrls.openAiModelsUrl("https://eta.example.com:22225/v1"),
         )
+    }
+
+    @Test
+    fun togglingProviderKeepsAcpConfiguration() {
+        val provider = AntigravityAcpProviderSetting(
+            id = "acp",
+            name = "Antigravity ACP",
+            endpointMode = AntigravityAcpMode.MOBILE_ONLY,
+        )
+        val disabled = provider.withEnabled(false)
+        assertEquals(provider.copy(isEnabled = false), disabled)
+        assertEquals(provider, disabled.withEnabled(true))
     }
 
     @Test
