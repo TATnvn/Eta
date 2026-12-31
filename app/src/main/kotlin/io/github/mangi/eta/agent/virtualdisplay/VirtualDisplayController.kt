@@ -45,7 +45,12 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
  * - 展开态（画廊装裱视窗 / 用户手动接管）提升至 ~30fps 实时更新；
  * - Agent 调用 observe_screen(include_screenshot=true) 时直接提取最新原尺寸 Bitmap，无需等待无障碍截图冷却。
  */
-internal object VirtualDisplayController {
+internal object VirtualDisplayController : DisplayCanvas()
+
+/** One set of reader, frame cache, preview and lifetime tokens per canvas. */
+internal open class DisplayCanvas(
+    val reservePackage: ((String) -> Boolean)? = null,
+) {
 
     private val lock = Any()
     private val creationLock = Any()
@@ -820,12 +825,12 @@ internal object VirtualDisplayController {
     private fun formatMoveFailure(result: VirtualDisplayTaskMover.MoveResult): String =
         if (result.errorType.isNotBlank()) "${result.code}(${result.errorType})" else result.code
 
-    private const val HANDOFF_ANIMATION_MS = 280L
-    private const val HANDOFF_FALLBACK_SETTLE_MS = 260L
-    private const val HANDOFF_METHOD_IN_PROCESS = "in_process"
-    private const val HANDOFF_METHOD_ROOT_BRIDGE = "root_bridge"
-    private const val HANDOFF_METHOD_LAUNCH_FALLBACK = "launch_fallback"
-    private const val HANDOFF_METHOD_FAILED = "failed"
+    private val HANDOFF_ANIMATION_MS = 280L
+    private val HANDOFF_FALLBACK_SETTLE_MS = 260L
+    private val HANDOFF_METHOD_IN_PROCESS = "in_process"
+    private val HANDOFF_METHOD_ROOT_BRIDGE = "root_bridge"
+    private val HANDOFF_METHOD_LAUNCH_FALLBACK = "launch_fallback"
+    private val HANDOFF_METHOD_FAILED = "failed"
 
     private fun mutePackageAudioFocusIfPossible(
         context: Context,

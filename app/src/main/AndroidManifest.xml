@@ -187,6 +187,14 @@
         </service>
 
         <service
+            android:name=".agent.mcp.server.PcLinkService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled trusted PC connection with a persistent stop control" />
+        </service>
+
+        <service
             android:name=".agent.mcp.server.McpServerForegroundService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

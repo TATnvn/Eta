@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.tool.device
 
+import io.github.mangi.eta.agent.virtualdisplay.DisplayCanvas
 import android.content.Context
 import android.graphics.Rect
 import android.os.SystemClock
@@ -43,6 +44,7 @@ internal class GuiInteractionTools(
     private val setActiveDisplayId: (Int) -> Unit,
     private val isClosed: () -> Boolean,
     private val checkCancellation: () -> Unit,
+    private val canvas: DisplayCanvas = VirtualDisplayController,
 ) {
 
     private val publishedObservation = AtomicReference(PublishedObservation())
@@ -489,7 +491,7 @@ internal class GuiInteractionTools(
     private fun currentActiveDisplayId(): Int {
         val id = activeDisplayId()
         if (!CanvasRoutingPolicy.isVirtualDisplay(id)) return Display.DEFAULT_DISPLAY
-        val vd = VirtualDisplayController.snapshots.value
+        val vd = canvas.snapshots.value
         return if (vd.active && vd.displayId == id) {
             id
         } else {
@@ -610,7 +612,7 @@ internal class GuiInteractionTools(
 
     private fun showTap(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY) {
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            VirtualDisplayController.emitTapEffect(x, y, longPress = false)
+            canvas.emitTapEffect(x, y, longPress = false)
         } else {
             GestureIndicator.showTap(context, x, y)
         }
@@ -623,7 +625,7 @@ internal class GuiInteractionTools(
         displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            VirtualDisplayController.emitTapEffect(x, y, longPress = true, durationMs = durationMs)
+            canvas.emitTapEffect(x, y, longPress = true, durationMs = durationMs)
         } else {
             GestureIndicator.showLongPress(context, x, y, durationMs)
         }
@@ -638,7 +640,7 @@ internal class GuiInteractionTools(
         displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            VirtualDisplayController.emitSwipeEffect(x1, y1, x2, y2, durationMs, isScrollAction = false)
+            canvas.emitSwipeEffect(x1, y1, x2, y2, durationMs, isScrollAction = false)
         } else {
             GestureIndicator.showSwipe(context, x1, y1, x2, y2, durationMs)
         }
@@ -654,7 +656,7 @@ internal class GuiInteractionTools(
         displayId: Int = Display.DEFAULT_DISPLAY,
     ) {
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            VirtualDisplayController.emitSwipeEffect(x1, y1, x2, y2, durationMs, isScrollAction = isNodeAction)
+            canvas.emitSwipeEffect(x1, y1, x2, y2, durationMs, isScrollAction = isNodeAction)
         } else {
             GestureIndicator.showScroll(context, x1, y1, x2, y2, durationMs, isNodeAction)
         }

@@ -1,0 +1,17 @@
+<resources>
+    <string name="pc_title">Trusted computer · MCP</string>
+    <string name="pc_off">Disconnected</string>
+    <string name="pc_connecting">Connecting…</string>
+    <string name="pc_online">Connected</string>
+    <string name="pc_rejected">Pairing key rejected</string>
+    <string name="pc_invalid">Check the WSS address, pairing key and service permissions</string>
+    <string name="pc_retry">Offline · reconnecting…</string>
+    <string name="pc_warning">All authenticated agents can use enabled local tools, including granted root access, without extra approval. Only pair with a trusted computer.</string>
+    <string name="pc_stop">Disconnect and stop</string>
+    <string name="pc_start">Trust and connect</string>
+    <string name="pc_setup">Set up connection</string>
+    <string name="pc_key">Pairing key · leave blank to reuse</string>
+    <string name="pc_dual">Two virtual displays (experimental)</string>
+    <string name="pc_forget">Forget computer</string>
+    <string name="pc_history">Recent calls</string>
+</resources>

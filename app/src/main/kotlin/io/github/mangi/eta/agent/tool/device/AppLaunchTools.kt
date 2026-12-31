@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.tool.device
 
+import io.github.mangi.eta.agent.virtualdisplay.DisplayCanvas
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -27,6 +28,7 @@ internal class AppLaunchTools(
     private val activeDisplayId: () -> Int,
     private val setActiveDisplayId: (Int) -> Unit,
     private val checkCancellation: () -> Unit,
+    private val canvas: DisplayCanvas = VirtualDisplayController,
 ) {
 
     fun searchApps(args: JSONObject): String {
@@ -90,15 +92,17 @@ internal class AppLaunchTools(
         val mainForegroundPkg = AgentAccessibilityService.current()?.currentPackageName(Display.DEFAULT_DISPLAY)
         val launchPlan = CanvasRoutingPolicy.decideLaunchPlan(
             virtualDisplayEnabled = virtualDisplayEnabled(),
-            backendAvailable = VirtualDisplayController.isBackendAvailable(rootAvailable(), lsposedAvailable()),
+            backendAvailable = canvas.isBackendAvailable(rootAvailable(), lsposedAvailable()),
             requested = requestedDisplay,
             targetPackage = app.packageName,
             foregroundPackageOnMainDisplay = mainForegroundPkg,
             ownPackage = context.packageName,
         )
 
+        val reserve = canvas.reservePackage
+        if (reserve != null && !reserve(app.packageName)) return errorResult("APP_BUSY", "应用正由其他会话使用")
         val launchedVirtualId = if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            VirtualDisplayController.launchAppOnVirtualDisplay(
+            canvas.launchAppOnVirtualDisplay(
                 context = context,
                 packageName = app.packageName,
                 appName = app.appName,
@@ -114,6 +118,9 @@ internal class AppLaunchTools(
             setActiveDisplayId(launchedVirtualId)
             launchedVirtualId
         } else {
+            if (reserve != null && requestedDisplay != CanvasRoutingPolicy.RequestedDisplay.MAIN && virtualDisplayEnabled()) {
+                return errorResult("DISPLAY_UNAVAILABLE", "后台启动失败，未切换主屏")
+            }
             checkCancellation()
             setActiveDisplayId(Display.DEFAULT_DISPLAY)
             context.startActivity(launchIntent)
@@ -181,10 +188,10 @@ internal class AppLaunchTools(
     fun presentToUser(args: JSONObject): String {
         val context = requireContext()
         val reason = args.optString("reason").trim()
-        val vdSnapshot = VirtualDisplayController.snapshots.value
+        val vdSnapshot = canvas.snapshots.value
         val wasVirtual = vdSnapshot.active || CanvasRoutingPolicy.isVirtualDisplay(activeDisplayId())
         val presented = if (wasVirtual) {
-            VirtualDisplayController.handoffToMainDisplay(context, rootAvailable)
+            canvas.handoffToMainDisplay(context, rootAvailable)
         } else {
             true
         }
@@ -229,14 +236,16 @@ internal class AppLaunchTools(
         val mainForegroundPkg = AgentAccessibilityService.current()?.currentPackageName(Display.DEFAULT_DISPLAY)
         val launchPlan = CanvasRoutingPolicy.decideLaunchPlan(
             virtualDisplayEnabled = virtualDisplayEnabled(),
-            backendAvailable = VirtualDisplayController.isBackendAvailable(rootAvailable(), lsposedAvailable()),
+            backendAvailable = canvas.isBackendAvailable(rootAvailable(), lsposedAvailable()),
             requested = CanvasRoutingPolicy.RequestedDisplay.AUTO,
             targetPackage = resolvedPkg,
             foregroundPackageOnMainDisplay = mainForegroundPkg,
             ownPackage = context.packageName,
         )
+        val reserve = canvas.reservePackage
+        if (reserve != null && (resolvedPkg.isNullOrBlank() || !reserve(resolvedPkg))) return errorResult("APP_BUSY", "无法独占目标应用")
         val virtualId = if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            VirtualDisplayController.openUriOnVirtualDisplay(
+            canvas.openUriOnVirtualDisplay(
                 context = context,
                 intent = intent,
                 targetLabel = uri.host ?: uri.scheme.orEmpty(),
@@ -251,6 +260,7 @@ internal class AppLaunchTools(
             setActiveDisplayId(virtualId)
             virtualId
         } else {
+            if (reserve != null && virtualDisplayEnabled()) return errorResult("DISPLAY_UNAVAILABLE", "后台打开失败，未切换主屏")
             checkCancellation()
             setActiveDisplayId(Display.DEFAULT_DISPLAY)
             context.startActivity(intent)

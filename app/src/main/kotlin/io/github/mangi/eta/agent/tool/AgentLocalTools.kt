@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.tool
 
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.eta.agent.virtualdisplay.DisplayCanvas
 import android.content.Context
 import android.view.Display
 import io.github.mangi.eta.EtaApp
@@ -107,6 +109,7 @@ internal class AgentLocalTools(
     browserSession: AgentBrowserSession? = null,
     browserSessionProvider: (() -> AgentBrowserSession)? = null,
     terminalExecutionContextOverride: TerminalExecutionContext? = null,
+    private val canvas: DisplayCanvas = VirtualDisplayController,
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
 
     private val closed = AtomicBoolean(false)
@@ -118,6 +121,7 @@ internal class AgentLocalTools(
         browserSessionProvider?.invoke() ?: browserSession ?: AgentBrowserSession()
     }
     private val deviceController = RootShellDeviceController(
+        canvas = canvas,
         logger = logger,
         screenshotExcludedPackages = screenshotExcludedPackages,
         rootAvailable = rootAvailable,
@@ -158,6 +162,7 @@ internal class AgentLocalTools(
         linuxSharedMountsProvider = { SharedFolderMounts.current() },
     )
     private val guiTools = GuiInteractionTools(
+        canvas = canvas,
         context = context,
         logger = logger,
         deviceController = deviceController,
@@ -169,6 +174,7 @@ internal class AgentLocalTools(
         checkCancellation = ::checkCancellation,
     )
     private val appLaunchTools = AppLaunchTools(
+        canvas = canvas,
         logger = logger,
         requireContext = ::requireContext,
         rootAvailable = rootAvailable,
@@ -207,14 +213,23 @@ internal class AgentLocalTools(
         guiControl?.close()
     }
 
+    fun resetCanvas() {
+        guiTools.clearObservation()
+        activeDisplayId = Display.DEFAULT_DISPLAY
+        guiControl?.release()
+    }
+
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
         if (closed.get()) throw AgentRunCancelledException()
         val control = guiControl
-        return if (control != null && AgentToolRequirements.requiresGuiControl(toolCall.name)) {
-            control.withAction { generation -> executeLocal(toolCall, generation) }
-        } else {
-            executeLocal(toolCall, null)
+        if (control != null && AgentToolRequirements.requiresGuiControl(toolCall.name)) {
+            val name = AgentConsolidatedTools.resolveName(toolCall.name, toolCall.argumentsJson)
+            return control.withAction { generation ->
+                if (name in sharedInputTools) synchronized(sharedInputTools) { executeLocal(toolCall, generation) }
+                else executeLocal(toolCall, generation)
+            }
         }
+        return executeLocal(toolCall, null)
     }
 
     private fun executeLocal(
@@ -582,6 +597,7 @@ internal class AgentLocalTools(
         AgentModelClient.ToolResult(content)
 
     private companion object {
+        val sharedInputTools = setOf("type_text", "input_text", "replace_text", "clear_text", "paste_text", "get_clipboard", "set_clipboard")
         val DEVICE_DIRECT_TOOL_NAMES = AgentPhoneToolCatalog.direct + setOf(
             "set_alarm",
             "set_timer",

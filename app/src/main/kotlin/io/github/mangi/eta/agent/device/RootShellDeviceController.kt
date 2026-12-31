@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.device
 
+import io.github.mangi.eta.agent.virtualdisplay.DisplayCanvas
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -29,6 +30,7 @@ internal class RootShellDeviceController(
     private val screenshotExcludedPackages: () -> Set<String> = { emptySet() },
     private val rootAvailable: () -> Boolean = { RootAccess.isGranted },
     private val supportsImageInput: () -> Boolean = { true },
+    private val canvas: DisplayCanvas = VirtualDisplayController,
 ) : AutoCloseable {
     private val processSupervisor = ShellProcessSupervisor(rootAvailable = rootAvailable)
 
@@ -189,7 +191,7 @@ internal class RootShellDeviceController(
             val topPkg = accessibilityObservation?.window?.packageName
             if (!topPkg.isNullOrBlank()) {
                 io.github.mangi.eta.agent.runtime.AgentAppContext.resolve()?.let { ctx ->
-                    VirtualDisplayController.onTopPackageObserved(ctx, topPkg, rootAvailable)
+                    canvas.onTopPackageObserved(ctx, topPkg, rootAvailable)
                 }
             }
         }
@@ -889,7 +891,7 @@ internal class RootShellDeviceController(
 
     private fun captureScreenshot(displayId: Int = Display.DEFAULT_DISPLAY): ScreenCapture {
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            val vdBitmap = VirtualDisplayController.captureScreenshotBitmap()
+            val vdBitmap = canvas.captureScreenshotBitmap()
             if (vdBitmap != null) {
                 val image = try {
                     runCatching {
@@ -1150,7 +1152,7 @@ internal class RootShellDeviceController(
 
     private fun screenSize(displayId: Int = Display.DEFAULT_DISPLAY): Pair<Int, Int> {
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
-            val vd = VirtualDisplayController.snapshots.value
+            val vd = canvas.snapshots.value
             if (vd.active && vd.displayId == displayId && vd.width > 0 && vd.height > 0) {
                 return vd.width to vd.height
             }

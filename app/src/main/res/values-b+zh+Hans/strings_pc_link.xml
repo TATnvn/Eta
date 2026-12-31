@@ -1,0 +1,17 @@
+<resources>
+    <string name="pc_title">受信任电脑 · MCP</string>
+    <string name="pc_off">未连接</string>
+    <string name="pc_connecting">正在连接…</string>
+    <string name="pc_online">已连接</string>
+    <string name="pc_rejected">配对密钥无效</string>
+    <string name="pc_invalid">请检查 WSS 地址、配对密钥及服务权限</string>
+    <string name="pc_retry">离线 · 自动重连中…</string>
+    <string name="pc_warning">连接后，所有通过认证的 Agent 都可直接使用本地已授权工具，包括已授予的 Root 权限，无需额外确认。请仅配对受信任的电脑。</string>
+    <string name="pc_stop">断开并停止</string>
+    <string name="pc_start">信任并连接</string>
+    <string name="pc_setup">配置连接</string>
+    <string name="pc_key">配对密钥 · 留空沿用已保存的密钥</string>
+    <string name="pc_dual">双虚拟屏（实验性）</string>
+    <string name="pc_forget">解除配对</string>
+    <string name="pc_history">最近调用</string>
+</resources>
