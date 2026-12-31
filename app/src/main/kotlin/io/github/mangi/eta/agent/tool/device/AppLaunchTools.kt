@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.tool.device
 
 import io.github.mangi.eta.agent.virtualdisplay.DisplayCanvas
+import io.github.mangi.eta.agent.virtualdisplay.DisplayLeases
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -30,6 +31,17 @@ internal class AppLaunchTools(
     private val checkCancellation: () -> Unit,
     private val canvas: DisplayCanvas = VirtualDisplayController,
 ) {
+
+    private inline fun withPackage(pkg: String?, launch: () -> String): String {
+        if (pkg.isNullOrBlank()) {
+            return if (canvas.reservePackage == null) launch() else errorResult("APP_BUSY", "无法独占目标应用")
+        }
+        val reserve = canvas.reservePackage
+        val local = if (reserve == null) java.util.UUID.randomUUID().toString() else null
+        val granted = reserve?.invoke(pkg) ?: DisplayLeases.shared.reserve(checkNotNull(local), pkg)
+        if (!granted) return errorResult("APP_BUSY", "应用正由其他会话使用")
+        return try { launch() } finally { if (local != null) DisplayLeases.shared.release(local) }
+    }
 
     fun searchApps(args: JSONObject): String {
         val query = args.optString("query").trim()
@@ -100,89 +112,91 @@ internal class AppLaunchTools(
         )
 
         val reserve = canvas.reservePackage
-        if (reserve != null && !reserve(app.packageName)) return errorResult("APP_BUSY", "应用正由其他会话使用")
-        val launchedVirtualId = if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            canvas.launchAppOnVirtualDisplay(
-                context = context,
+        return withPackage(app.packageName) {
+            val launchedVirtualId = if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
+                canvas.launchAppOnVirtualDisplay(
+                    context = context,
+                    packageName = app.packageName,
+                    appName = app.appName,
+                    launchIntent = launchIntent,
+                    rootAvailable = rootAvailable,
+                    checkCancellation = checkCancellation,
+                )
+            } else {
+                null
+            }
+
+            val finalDisplayId = if (launchedVirtualId != null && CanvasRoutingPolicy.isVirtualDisplay(launchedVirtualId)) {
+                setActiveDisplayId(launchedVirtualId)
+                launchedVirtualId
+            } else {
+                if (reserve != null && (requestedDisplay == CanvasRoutingPolicy.RequestedDisplay.VIRTUAL ||
+                        requestedDisplay == CanvasRoutingPolicy.RequestedDisplay.AUTO && virtualDisplayEnabled())) {
+                    return errorResult("DISPLAY_UNAVAILABLE", "后台启动失败，未切换主屏")
+                }
+                checkCancellation()
+                setActiveDisplayId(Display.DEFAULT_DISPLAY)
+                context.startActivity(launchIntent)
+                Display.DEFAULT_DISPLAY
+            }
+            val finalCanvas = if (CanvasRoutingPolicy.isVirtualDisplay(finalDisplayId)) {
+                CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
+            } else {
+                CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
+            }
+            val canvasReason = if (finalCanvas == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName) {
+                launchPlan.reason
+            } else if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
+                "virtual_create_failed"
+            } else {
+                launchPlan.reason
+            }
+
+            val verification = AppLaunchVerification.awaitWindow(
                 packageName = app.packageName,
-                appName = app.appName,
-                launchIntent = launchIntent,
-                rootAvailable = rootAvailable,
+                displayId = finalDisplayId,
+                query = { remainingMillis ->
+                    AgentAccessibilityService.current()?.observeNodeSnapshot(
+                        maxNodes = 1,
+                        displayId = finalDisplayId,
+                        includeNodes = false,
+                        timeoutMillis = remainingMillis,
+                    ) ?: AgentAccessibilityService.NodeSnapshotObservation(
+                        status = AgentAccessibilityService.NodeSnapshotStatus.SERVICE_UNAVAILABLE,
+                        snapshot = null,
+                        window = null,
+                    )
+                },
                 checkCancellation = checkCancellation,
             )
-        } else {
-            null
-        }
-
-        val finalDisplayId = if (launchedVirtualId != null && CanvasRoutingPolicy.isVirtualDisplay(launchedVirtualId)) {
-            setActiveDisplayId(launchedVirtualId)
-            launchedVirtualId
-        } else {
-            if (reserve != null && requestedDisplay != CanvasRoutingPolicy.RequestedDisplay.MAIN && virtualDisplayEnabled()) {
-                return errorResult("DISPLAY_UNAVAILABLE", "后台启动失败，未切换主屏")
-            }
-            checkCancellation()
-            setActiveDisplayId(Display.DEFAULT_DISPLAY)
-            context.startActivity(launchIntent)
-            Display.DEFAULT_DISPLAY
-        }
-        val finalCanvas = if (CanvasRoutingPolicy.isVirtualDisplay(finalDisplayId)) {
-            CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
-        } else {
-            CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
-        }
-        val canvasReason = if (finalCanvas == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName) {
-            launchPlan.reason
-        } else if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            "virtual_create_failed"
-        } else {
-            launchPlan.reason
-        }
-
-        val verification = AppLaunchVerification.awaitWindow(
-            packageName = app.packageName,
-            displayId = finalDisplayId,
-            query = { remainingMillis ->
-                AgentAccessibilityService.current()?.observeNodeSnapshot(
-                    maxNodes = 1,
-                    displayId = finalDisplayId,
-                    includeNodes = false,
-                    timeoutMillis = remainingMillis,
-                ) ?: AgentAccessibilityService.NodeSnapshotObservation(
-                    status = AgentAccessibilityService.NodeSnapshotStatus.SERVICE_UNAVAILABLE,
-                    snapshot = null,
-                    window = null,
-                )
-            },
-            checkCancellation = checkCancellation,
-        )
-        if (verification.confirmed) {
-            AgentAccessibilityService.current()?.let { service ->
-                service.awaitUiSettle(service.currentUiActivitySequence(), "launch_app")
-            }
-        }
-        logger.info(
-            "Agent local tool action=launch_app outcome=${verification.launchStatus} " +
-                "canvas=$finalCanvas reason=$canvasReason display=$finalDisplayId " +
-                "root=${RootAccess.state.value.status.name.lowercase()} " +
-                "lsposed=${lsposedAvailable()}",
-        )
-        return JSONObject()
-            .put("ok", true)
-            .put("tool", "launch_app")
-            .put("app_name", app.appName)
-            .put("package_name", app.packageName)
-            .put("canvas", finalCanvas)
-            .put("canvas_reason", canvasReason)
-            .put("display_id", finalDisplayId)
-            .put("launch_status", verification.launchStatus)
-            .put("window_observation", verification.toJson())
-            .apply {
-                if (!verification.confirmed) {
-                    put("note", "启动请求已提交，但尚未确认目标窗口；请先观察当前画布，不要直接重放启动或点击")
+            if (verification.confirmed) {
+                AgentAccessibilityService.current()?.let { service ->
+                    service.awaitUiSettle(service.currentUiActivitySequence(), "launch_app")
                 }
             }
-            .toString()
+            logger.info(
+                "Agent local tool action=launch_app outcome=${verification.launchStatus} " +
+                    "canvas=$finalCanvas reason=$canvasReason display=$finalDisplayId " +
+                    "root=${RootAccess.state.value.status.name.lowercase()} " +
+                    "lsposed=${lsposedAvailable()}",
+            )
+            JSONObject()
+                .put("ok", true)
+                .put("tool", "launch_app")
+                .put("app_name", app.appName)
+                .put("package_name", app.packageName)
+                .put("canvas", finalCanvas)
+                .put("canvas_reason", canvasReason)
+                .put("display_id", finalDisplayId)
+                .put("launch_status", verification.launchStatus)
+                .put("window_observation", verification.toJson())
+                .apply {
+                    if (!verification.confirmed) {
+                        put("note", "启动请求已提交，但尚未确认目标窗口；请先观察当前画布，不要直接重放启动或点击")
+                    }
+                }
+                .toString()
+        }
     }
 
     fun presentToUser(args: JSONObject): String {
@@ -243,58 +257,59 @@ internal class AppLaunchTools(
             ownPackage = context.packageName,
         )
         val reserve = canvas.reservePackage
-        if (reserve != null && (resolvedPkg.isNullOrBlank() || !reserve(resolvedPkg))) return errorResult("APP_BUSY", "无法独占目标应用")
-        val virtualId = if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            canvas.openUriOnVirtualDisplay(
-                context = context,
-                intent = intent,
-                targetLabel = uri.host ?: uri.scheme.orEmpty(),
-                packageName = resolvedPkg.orEmpty(),
-                rootAvailable = rootAvailable,
-                checkCancellation = checkCancellation,
-            )
-        } else {
-            null
-        }
-        val finalDisplayId = if (virtualId != null && CanvasRoutingPolicy.isVirtualDisplay(virtualId)) {
-            setActiveDisplayId(virtualId)
-            virtualId
-        } else {
-            if (reserve != null && virtualDisplayEnabled()) return errorResult("DISPLAY_UNAVAILABLE", "后台打开失败，未切换主屏")
-            checkCancellation()
-            setActiveDisplayId(Display.DEFAULT_DISPLAY)
-            context.startActivity(intent)
-            Display.DEFAULT_DISPLAY
-        }
-        val finalCanvas = if (CanvasRoutingPolicy.isVirtualDisplay(finalDisplayId)) {
-            CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
-        } else {
-            CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
-        }
-        val canvasReason = if (finalCanvas == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName) {
-            launchPlan.reason
-        } else if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
-            "virtual_create_failed"
-        } else {
-            launchPlan.reason
-        }
-        AgentAccessibilityService.current()?.let { service ->
-            service.awaitUiSettle(service.currentUiActivitySequence(), "open_uri")
-        }
-        logger.info("Agent local tool action=open_uri outcome=started canvas=$finalCanvas reason=$canvasReason")
-        return JSONObject()
-            .put("ok", true)
-            .put("tool", "open_uri")
-            .put("scheme", uri.scheme?.lowercase(Locale.ROOT))
-            .put("canvas", finalCanvas)
-            .put("canvas_reason", canvasReason)
-            .put("display_id", finalDisplayId)
-            .also { result ->
-                if (uri.scheme.equals("https", true)) {
-                    result.put("display_uri", uriText)
-                }
+        return withPackage(resolvedPkg) {
+            val virtualId = if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
+                canvas.openUriOnVirtualDisplay(
+                    context = context,
+                    intent = intent,
+                    targetLabel = uri.host ?: uri.scheme.orEmpty(),
+                    packageName = resolvedPkg.orEmpty(),
+                    rootAvailable = rootAvailable,
+                    checkCancellation = checkCancellation,
+                )
+            } else {
+                null
             }
-            .toString()
+            val finalDisplayId = if (virtualId != null && CanvasRoutingPolicy.isVirtualDisplay(virtualId)) {
+                setActiveDisplayId(virtualId)
+                virtualId
+            } else {
+                if (reserve != null && virtualDisplayEnabled()) return errorResult("DISPLAY_UNAVAILABLE", "后台打开失败，未切换主屏")
+                checkCancellation()
+                setActiveDisplayId(Display.DEFAULT_DISPLAY)
+                context.startActivity(intent)
+                Display.DEFAULT_DISPLAY
+            }
+            val finalCanvas = if (CanvasRoutingPolicy.isVirtualDisplay(finalDisplayId)) {
+                CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName
+            } else {
+                CanvasRoutingPolicy.CanvasTarget.MAIN_DISPLAY.wireName
+            }
+            val canvasReason = if (finalCanvas == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY.wireName) {
+                launchPlan.reason
+            } else if (launchPlan.target == CanvasRoutingPolicy.CanvasTarget.VIRTUAL_DISPLAY) {
+                "virtual_create_failed"
+            } else {
+                launchPlan.reason
+            }
+            AgentAccessibilityService.current()?.let { service ->
+                service.awaitUiSettle(service.currentUiActivitySequence(), "open_uri")
+            }
+            logger.info("Agent local tool action=open_uri outcome=started canvas=$finalCanvas reason=$canvasReason")
+            JSONObject()
+                .put("ok", true)
+                .put("tool", "open_uri")
+                .put("scheme", uri.scheme?.lowercase(Locale.ROOT))
+                .put("canvas", finalCanvas)
+                .put("canvas_reason", canvasReason)
+                .put("display_id", finalDisplayId)
+                .also { result ->
+                    if (uri.scheme.equals("https", true)) {
+                        result.put("display_uri", uriText)
+                    }
+                }
+                .toString()
+        }
     }
 
     private fun findAppByPackage(packageName: String): AppInfo? =

@@ -1522,6 +1522,9 @@ class AgentAccessibilityService : AccessibilityService() {
             MainThreadCallResult.OUTCOME_UNKNOWN -> ActionDispatch.OUTCOME_UNKNOWN
         }
 
+    // AccessibilityService cancels the previous gesture even when the next gesture targets another display.
+    private val gestureLock = Any()
+
     private fun dispatchGestureResult(
         path: Path,
         durationMs: Long,
@@ -1538,6 +1541,17 @@ class AgentAccessibilityService : AccessibilityService() {
                 "不能在无障碍主线程同步等待手势",
             )
         }
+        return synchronized(gestureLock) {
+            if (instance !== this || connectionToken != serviceToken || Thread.currentThread().isInterrupted) {
+                return NodeActionResult.failure("SERVICE_RECONNECTED", "无障碍连接已失效，手势未执行")
+            }
+            dispatchAndAwaitGesture(path, durationMs, successMethod, displayId, connectionToken)
+        }
+    }
+
+    private fun dispatchAndAwaitGesture(
+        path: Path, durationMs: Long, successMethod: String, displayId: Int, connectionToken: Long,
+    ): NodeActionResult {
         val latch = CountDownLatch(1)
         val gate = MainThreadCallGate()
         val outcome = java.util.concurrent.atomic.AtomicReference<GestureDispatch>()

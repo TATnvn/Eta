@@ -21,7 +21,9 @@ import io.github.mangi.eta.agent.tool.AgentLocalTools
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.ToolExecutionDecision
+import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy.RequestedDisplay
 import io.github.mangi.eta.agent.virtualdisplay.DisplayCanvas
+import io.github.mangi.eta.agent.virtualdisplay.DisplayLeases
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -37,19 +39,16 @@ import org.json.JSONObject
 internal fun pcError(code: String) = JSONObject().put("isError", true).put("content",
     JSONArray().put(JSONObject().put("type", "text").put("text", code)))
 
-internal class PcLeases {
-    private val screens = mutableSetOf<String>()
-    private val packages = mutableMapOf<String, String>()
-    @Synchronized fun screen(owner: String, limit: Int): Boolean =
-        owner in screens || (screens.size < limit && screens.add(owner))
-    @Synchronized fun reserve(owner: String, pkg: String): Boolean = packages.getOrPut(pkg) { owner } == owner
-    @Synchronized fun release(owner: String) {
-        screens.remove(owner)
-        packages.values.removeAll { it == owner }
+// A disabled or lost background canvas must never turn a background request into a main-screen action.
+internal fun pcLaunchVirtual(raw: String, enabled: Boolean, wasBackground: Boolean): Boolean? =
+    when (RequestedDisplay.parse(raw)) {
+        RequestedDisplay.MAIN -> false
+        RequestedDisplay.VIRTUAL -> true.takeIf { enabled }
+        RequestedDisplay.AUTO -> enabled.takeIf { enabled || !wasBackground }
+        null -> null
     }
-}
 
-private val leases = PcLeases()
+private val leases = DisplayLeases.shared
 private fun permissions() = AgentRuntimePolicy.permissions(Prefs.localAgentPreferences())
 
 internal fun pcFunctions(context: Context): Map<String, JSONObject> {
@@ -139,15 +138,18 @@ internal class PcSession(private val context: Context, val label: String, privat
                     val handoff = op.legacyName == "present_to_user" || op.legacyName == "open_system_panel"
                     virtualEnabled = permissions().virtualDisplay
                     val useVirtual = when {
-                        launch -> virtualEnabled && !(op.legacyName == "launch_app" && op.legacyArgs.optString("display").equals("main", true))
+                        launch -> pcLaunchVirtual(
+                            if (op.legacyName == "launch_app") op.legacyArgs.optString("display", "auto") else "auto",
+                            virtualEnabled, background || needsLaunch,
+                        ) ?: return pcError("DISPLAY_UNAVAILABLE: enable virtual display or explicitly select main")
                         handoff -> false
                         else -> background
                     }
                     if (!launch && !handoff && (needsLaunch || (background && (!virtualEnabled || !canvas.snapshots.value.active)))) {
                         return pcError("DISPLAY_UNAVAILABLE: launch_app required")
                     }
+                    if (launch || handoff) needsLaunch = true
                     if (useVirtual && !leases.screen(id, limit)) return pcError("DISPLAY_BUSY")
-                    if (launch) needsLaunch = true
                     lastGui = SystemClock.elapsedRealtime()
                     try {
                         val tool = local.value
@@ -159,9 +161,11 @@ internal class PcSession(private val context: Context, val label: String, privat
                             val ok = runCatching { JSONObject(response.content).optBoolean("ok") }.getOrDefault(false)
                             needsLaunch = !ok
                             if (ok) background = useVirtual
-                            if (ok && !background) {
+                            if (!ok && !background) {
+                                releaseScreen()
+                            } else if (ok && !background) {
                                 canvas.release(context)
-                                leases.release(id)
+                                leases.releaseScreen(id)
                             }
                         }
                         response
@@ -192,8 +196,14 @@ internal class PcSession(private val context: Context, val label: String, privat
         try { if (lastGui != 0L && now - lastGui > 90_000) releaseScreen() } finally { lock.unlock() }
     }
     fun cancel() = controller.cancel()
-    fun close() = lock.withLock {
+    fun close() {
         cancel()
-        try { releaseScreen() } finally { if (local.isInitialized()) local.value.close() }
+        try {
+            if (local.isInitialized()) local.value.close()
+        } finally {
+            lock.withLock {
+                try { releaseScreen() } finally { if (local.isInitialized()) local.value.close() }
+            }
+        }
     }
 }
