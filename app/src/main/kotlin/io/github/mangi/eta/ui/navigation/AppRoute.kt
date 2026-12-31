@@ -130,6 +130,9 @@ sealed interface AppRoute : NavKey {
     data object McpServerHost : AppRoute
 
     @Serializable
+    data object RemoteMcp : AppRoute
+
+    @Serializable
     data object McpServerCalls : AppRoute
 
     @Serializable

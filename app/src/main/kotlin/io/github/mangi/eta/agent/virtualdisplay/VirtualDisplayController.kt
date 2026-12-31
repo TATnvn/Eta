@@ -382,7 +382,11 @@ internal open class DisplayCanvas(
             )
         }
 
-        release(appContext, rootAvailable)
+        if (outcome.moved) release(appContext, rootAvailable) else synchronized(lock) {
+            if (mutableSnapshots.value.displayId == snapshot.displayId) {
+                mutableSnapshots.value = mutableSnapshots.value.copy(materializingToMain = false, userControlling = snapshot.userControlling)
+            }
+        }
         return outcome.moved
     }
 

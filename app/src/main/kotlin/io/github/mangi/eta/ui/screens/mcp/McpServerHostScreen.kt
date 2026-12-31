@@ -275,7 +275,6 @@ internal fun McpServerHostScreen(
             }
         },
     ) {
-        item(key = "trusted-pc") { PcLinkCard() }
         item(key = "switch") {
             Card(
                 modifier = Modifier

@@ -156,6 +156,19 @@ internal class GuiControlCoordinator {
             }
         }
 
+        /** UI handoff must not queue behind another physical-screen owner. */
+        fun <T> tryAction(block: () -> T): T? {
+            lock.withLock {
+                if (closed || controller.isCancelled || owner != null || waiting.isNotEmpty() || userPauseRequested) return null
+                owner = this
+                generation++
+                activeActions++
+            }
+            return try { block() } finally {
+                lock.withLock { activeActions--; releaseLocked() }
+            }
+        }
+
         fun release() {
             val status = lock.withLock {
                 waiting.remove(this)

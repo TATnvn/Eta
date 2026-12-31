@@ -33,6 +33,7 @@ import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.*
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -48,7 +49,6 @@ internal fun pcLaunchVirtual(raw: String, enabled: Boolean, wasBackground: Boole
         null -> null
     }
 
-private val leases = DisplayLeases.shared
 private fun permissions() = AgentRuntimePolicy.permissions(Prefs.localAgentPreferences())
 
 internal fun pcFunctions(context: Context): Map<String, JSONObject> {
@@ -76,26 +76,27 @@ internal fun pcList(context: Context) = JSONObject().put("tools", JSONArray().al
     }
 })
 
-internal class PcSession(private val context: Context, val label: String, private val limit: Int) {
+internal class PcSession(private val context: Context, val sid: String, val label: String, val end: () -> Unit) {
     private val id = "pc-${UUID.randomUUID()}"
     private val controller = AgentRunController()
     private val main = GuiControlCoordinator.shared.openRun(id, controller)
-    private val gui = GuiControlCoordinator().openRun(id, controller)
     private val lock = ReentrantLock(true)
-    val canvas = DisplayCanvas { pkg ->
-        VirtualDisplayController.snapshots.value.packageName != pkg && leases.reserve(id, pkg)
-    }
     @Volatile var lastUse = SystemClock.elapsedRealtime()
-    @Volatile var active = ""
-    private var lastGui = 0L
-    private var background = false
-    private var needsLaunch = false
-    private var virtualEnabled = false
+    val active = kotlinx.coroutines.flow.MutableStateFlow("")
+    val task = kotlinx.coroutines.flow.MutableStateFlow<io.github.mangi.eta.agent.virtualdisplay.DisplayTask?>(null)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val busy = task.flatMapLatest { current ->
+        val screen = current?.canvas?.snapshots?.map { it.active }?.distinctUntilChanged() ?: flowOf(false)
+        combine(active, screen, current?.mainActive ?: flowOf(false)) { tool, hasScreen, physical ->
+            tool.isNotEmpty() || hasScreen || physical
+        }
+    }.distinctUntilChanged()
     private val local = lazy {
         val index = SkillRuntime.createIndexService(context)
         AgentLocalTools(
-            context, AndroidAgentLogger, browserRunId = id, guiControl = gui, canvas = canvas,
-            virtualDisplayEnabled = { virtualEnabled },
+            context, AndroidAgentLogger, browserRunId = id, guiControl = main,
+            source = io.github.mangi.eta.agent.virtualdisplay.DisplaySource.REMOTE,
+            displayLabel = label, onEndSession = end, virtualDisplayEnabled = { permissions().virtualDisplay },
             skillIndexService = index, skillLoader = SkillRuntime.createLoader(context),
             skillResourceReader = SkillRuntime.createResourceReader(context),
             skillPackageInstaller = SkillRuntime.createPackageInstaller(context),
@@ -114,14 +115,14 @@ internal class PcSession(private val context: Context, val label: String, privat
                     }
                 }
             },
-        )
+        ).also { task.value = it.displayTask }
     }
 
     fun execute(name: String, args: JSONObject): JSONObject {
         lock.lockInterruptibly()
         try {
             controller.throwIfCancelled()
-            active = name
+            active.value = name
             val exposed = pcFunctions(context)[name] ?: return pcError("TOOL_NOT_AVAILABLE")
             val op = AgentConsolidatedTools.resolve(name, args) as? AgentConsolidatedTools.Resolution.Matched
                 ?: return pcError("INVALID_ARGUMENT")
@@ -132,78 +133,22 @@ internal class PcSession(private val context: Context, val label: String, privat
             val result = when {
                 name in ScheduledTaskToolCatalog.manageNames -> ScheduledTaskToolExecutor(context).executeManage(call)
                 name == ImageGenToolCatalog.TOOL_NAME -> ImageGenToolExecutor(context, null, id, { emptyList() }, controller).execute(call)
-                op.legacyName == "release_gui" -> local.value.execute(call).also { releaseScreen() }
-                AgentToolRequirements.requiresGuiControl(name) || AgentToolRequirements.hasForegroundIntentFallback(op.legacyName) -> {
-                    val launch = op.legacyName == "launch_app" || op.legacyName == "open_uri"
-                    val handoff = op.legacyName == "present_to_user" || op.legacyName == "open_system_panel"
-                    virtualEnabled = permissions().virtualDisplay
-                    val useVirtual = when {
-                        launch -> pcLaunchVirtual(
-                            if (op.legacyName == "launch_app") op.legacyArgs.optString("display", "auto") else "auto",
-                            virtualEnabled, background || needsLaunch,
-                        ) ?: return pcError("DISPLAY_UNAVAILABLE: enable virtual display or explicitly select main")
-                        handoff -> false
-                        else -> background
-                    }
-                    if (!launch && !handoff && (needsLaunch || (background && (!virtualEnabled || !canvas.snapshots.value.active)))) {
-                        return pcError("DISPLAY_UNAVAILABLE: launch_app required")
-                    }
-                    if (launch || handoff) needsLaunch = true
-                    if (useVirtual && !leases.screen(id, limit)) return pcError("DISPLAY_BUSY")
-                    lastGui = SystemClock.elapsedRealtime()
-                    try {
-                        val tool = local.value
-                        val response = if (useVirtual && !AgentToolRequirements.hasForegroundIntentFallback(op.legacyName)) {
-                            main.release()
-                            tool.execute(call)
-                        } else main.withAction { tool.execute(call) }
-                        if (launch || handoff) {
-                            val ok = runCatching { JSONObject(response.content).optBoolean("ok") }.getOrDefault(false)
-                            needsLaunch = !ok
-                            if (ok) background = useVirtual
-                            if (!ok && !background) {
-                                releaseScreen()
-                            } else if (ok && !background) {
-                                canvas.release(context)
-                                leases.releaseScreen(id)
-                            }
-                        }
-                        response
-                    } finally { lastGui = SystemClock.elapsedRealtime() }
-                }
                 else -> local.value.execute(call)
             }
             return McpServerToolBridge.toCallToolResult(result)
         } finally {
             lastUse = SystemClock.elapsedRealtime()
-            active = ""
+            active.value = ""
             lock.unlock()
         }
     }
 
-    private fun releaseScreen() {
-        if (local.isInitialized()) local.value.resetCanvas()
-        main.release()
-        canvas.release(context)
-        leases.release(id)
-        needsLaunch = needsLaunch || background
-        background = false
-        lastGui = 0
-    }
-
-    fun reap(now: Long) {
-        if (!lock.tryLock()) return
-        try { if (lastGui != 0L && now - lastGui > 90_000) releaseScreen() } finally { lock.unlock() }
-    }
+    fun reap(now: Long) { task.value?.reap(now, 90_000L) }
     fun cancel() = controller.cancel()
     fun close() {
         cancel()
-        try {
-            if (local.isInitialized()) local.value.close()
-        } finally {
-            lock.withLock {
-                try { releaseScreen() } finally { if (local.isInitialized()) local.value.close() }
-            }
-        }
+        if (local.isInitialized()) local.value.close()
+        lock.withLock { if (local.isInitialized()) local.value.close() }
+        main.close()
     }
 }

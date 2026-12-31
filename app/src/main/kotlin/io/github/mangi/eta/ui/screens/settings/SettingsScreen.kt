@@ -46,6 +46,7 @@ import io.github.mangi.eta.data.update.AppLatestRelease
 import io.github.mangi.eta.data.update.AppUpdateChecker
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import io.github.mangi.eta.ui.components.DialogActions
+import io.github.mangi.eta.agent.virtualdisplay.DisplayPool
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -221,6 +222,8 @@ private fun SettingsPageContent(
     var prefs by remember {
         mutableStateOf(Prefs.cachedRemotePreferencesForUi(EtaApp.serviceInstance))
     }
+    var showCapacity by remember { mutableStateOf(false) }
+    var confirmDisable by remember { mutableStateOf<(() -> Unit)?>(null) }
     val agentPrefs = remember { Prefs.localAgentPreferences() }
     val pickerState = remember(providers, selectedProviderId, selectedModelId) {
         AgentModelPickerProjector.project(providers, selectedProviderId, selectedModelId)
@@ -432,6 +435,23 @@ private fun SettingsPageContent(
         title = stringResource(R.string.ui_set_up_7debf9),
         onBack = onBack,
         overlay = {
+            GlassDialog(show = showCapacity, backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.pc_capacity), summary = stringResource(R.string.pc_capacity_hint),
+                onDismissRequest = { showCapacity = false }) {
+                val capacity by DisplayPool.limit.collectAsStateWithLifecycle()
+                listOf(R.string.pc_one, R.string.pc_dual).forEachIndexed { index, text ->
+                    top.yukonga.miuix.kmp.basic.BasicComponent(
+                        title = stringResource(text) + if (capacity == index + 1) "  ✓" else "",
+                        onClick = { DisplayPool.setCapacity(index + 1); showCapacity = false })
+                }
+            }
+            GlassDialog(show = confirmDisable != null, backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.settings_virtual_display_title),
+                summary = stringResource(R.string.pc_disable, DisplayPool.tasks.value.size),
+                onDismissRequest = { confirmDisable = null }) {
+                DialogActions(confirmText = stringResource(android.R.string.ok), onCancel = { confirmDisable = null },
+                    onConfirm = { confirmDisable?.invoke(); confirmDisable = null })
+            }
             val activeUpdate = availableUpdate ?: retainedUpdate
             GlassDialog(
                 show = availableUpdate != null,
@@ -593,7 +613,13 @@ private fun SettingsPageContent(
                     summary = stringResource(R.string.settings_virtual_display_summary),
                     key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
                     history = enhancementHistory,
+                    confirmOff = { confirmDisable = it },
                 )
+                remember(context) { DisplayPool.capacity(context) }
+                val count by DisplayPool.limit.collectAsStateWithLifecycle()
+                ArrowPreference(title = stringResource(R.string.pc_capacity),
+                    summary = stringResource(if (count == 2) R.string.pc_dual else R.string.pc_one),
+                    onClick = { showCapacity = true })
                 ArrowPreference(
                     title = stringResource(R.string.ui_linux_tool_environment_314d22),
                     onClick = { onNavigate(AppRoute.LinuxEnvironment) },
@@ -798,6 +824,7 @@ private fun SwitchPref(
     history: EnhancementSettingsHistory = remember(context.applicationContext) {
         EnhancementSettingsHistory(context)
     },
+    confirmOff: ((() -> Unit) -> Unit)? = null,
     onCommitted: ((Boolean) -> Unit)? = null,
 ) {
     val enabled = prefs != null
@@ -839,7 +866,10 @@ private fun SwitchPref(
         title = title,
         summary = summary,
         checked = checked,
-        onCheckedChange = onToggle,
+        onCheckedChange = { value ->
+            if (!value && confirmOff != null && DisplayPool.tasks.value.isNotEmpty()) confirmOff { onToggle(false) }
+            else onToggle(value)
+        },
         enabled = enabled,
     )
 }
@@ -896,6 +926,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
 
     AppRoute.McpServers,
     is AppRoute.McpServerDetail,
+    AppRoute.RemoteMcp,
     AppRoute.McpServerHost,
     AppRoute.McpServerCalls,
     -> AppRoute.McpServers

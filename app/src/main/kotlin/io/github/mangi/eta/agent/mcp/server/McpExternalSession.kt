@@ -2,7 +2,6 @@ package io.github.mangi.eta.agent.mcp.server
 
 import android.content.Context
 import android.os.SystemClock
-import android.view.Display
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -35,8 +34,6 @@ internal class McpExternalSession(
     private val controller = AgentRunController()
     private val guiRun = GuiControlCoordinator.shared.openRun(runId, controller, onGuiStatus)
     private val lock = ReentrantLock(true)
-    @Volatile private var lastGuiAtMs = 0L
-    @Volatile private var usedVirtualDisplay = false
     private val rootAvailable = { allowRoot() && RootAccess.isGranted }
     private val tools = AgentLocalTools(
         context = appContext,
@@ -45,58 +42,24 @@ internal class McpExternalSession(
         memoryToolsEnabled = { false },
         memoryWritable = false,
         guiControl = guiRun,
+        source = io.github.mangi.eta.agent.virtualdisplay.DisplaySource.LAN,
         rootAvailable = rootAvailable,
         beforeToolExecution = ::beforeToolExecution,
     )
 
     fun execute(name: String, arguments: JSONObject): AgentModelClient.ToolResult = lock.withLock {
         val call = AgentModelClient.ToolCall(id = "mcp-${UUID.randomUUID()}", name = name, argumentsJson = arguments.toString())
-        try {
-            tools.execute(call)
-        } finally {
-            if (AgentToolRequirements.requiresGuiControl(name)) {
-                lastGuiAtMs = SystemClock.elapsedRealtime()
-                if (VirtualDisplayController.currentDisplayId() != Display.DEFAULT_DISPLAY) usedVirtualDisplay = true
-            }
-        }
+        tools.execute(call)
     }
 
-    /**
-     * 外部 Agent 常常忘记 release_gui；空闲超时后代为释放，避免锁住 Eta 自己的对话。
-     * 外部会话没有"运行结束"时机，因此同时回收本会话用过的后台虚拟屏，对齐 Eta 运行结束时的清理。
-     */
     fun releaseGuiIfIdle(idleMs: Long) {
-        if (SystemClock.elapsedRealtime() - lastGuiAtMs < idleMs) return
-        val ownsGui = GuiControlCoordinator.shared.state.value.ownerRunId == runId
-        if (!ownsGui && !usedVirtualDisplay) return
-        if (!lock.tryLock(0, TimeUnit.MILLISECONDS)) return
-        try {
-            if (ownsGui) {
-                tools.execute(AgentModelClient.ToolCall(id = "mcp-idle-release", name = "release_gui", argumentsJson = "{}"))
-            }
-            releaseVirtualDisplayIfUnowned()
-        } catch (_: RuntimeException) {
-        } finally {
-            lock.unlock()
-        }
-    }
-
-    // shortcut: 检查与回收之间 Eta 自身运行可能恰好取得操作权，届时它会收到 DISPLAY_UNAVAILABLE 并重新启动应用；需要严格互斥时改为在协调器锁内回收。
-    private fun releaseVirtualDisplayIfUnowned() {
-        val gui = GuiControlCoordinator.shared
-        val state = gui.state.value
-        if (!usedVirtualDisplay || state.ownerRunId != null || state.userPaused) return
-        usedVirtualDisplay = false
-        // 之后有 Eta 自身运行接手过手机时，虚拟屏可能仍在其阶段间使用，交由它结束时回收
-        if (gui.lastOwnerRunId != runId) return
-        VirtualDisplayController.release(appContext, rootAvailable)
+        tools.displayTask?.reap(SystemClock.elapsedRealtime(), idleMs)
     }
 
     override fun close() {
         controller.cancel()
         tools.close()
         guiRun.close()
-        runCatching { releaseVirtualDisplayIfUnowned() }
     }
 
     private fun beforeToolExecution(toolName: String): ToolExecutionDecision {

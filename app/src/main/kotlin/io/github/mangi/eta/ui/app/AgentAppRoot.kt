@@ -190,6 +190,7 @@ fun AgentAppRoot(
     onSharedContentAccepted: () -> Unit = {},
     openSpeechSettings: Boolean = false,
     openTerminal: Boolean = false,
+    remoteMcp: Boolean = false,
     openMcpServerHost: Boolean = false,
     onTerminalOpened: () -> Unit = {},
     onSpeechSettingsOpened: () -> Unit = {},
@@ -272,14 +273,15 @@ fun AgentAppRoot(
             onTerminalOpened()
         }
     }
-    LaunchedEffect(openMcpServerHost) {
+    LaunchedEffect(openMcpServerHost, remoteMcp) {
+        val target: AppRoute = if (remoteMcp) AppRoute.RemoteMcp else AppRoute.McpServerHost
         if (openMcpServerHost) {
             if (isSettingsDualPane && backStack.lastOrNull() == AppRoute.Settings) {
                 suppressDetailTransition = false
-                detailNavigator.push(AppRoute.McpServerHost)
-            } else if (backStack.lastOrNull() != AppRoute.McpServerHost) {
+                detailNavigator.push(target)
+            } else if (backStack.lastOrNull() != target) {
                 suppressNavTransition = false
-                backStack.add(AppRoute.McpServerHost)
+                backStack.add(target)
             }
             onMcpServerHostOpened()
         }
@@ -938,6 +940,9 @@ fun AgentAppRoot(
                 onNavigate = onPush,
                 onBack = onPop,
             )
+        }
+        secondaryEntry<AppRoute.RemoteMcp>(swipeDismiss, showTopBarBackButton) {
+            io.github.mangi.eta.ui.screens.mcp.RemoteMcpScreen(onPush, onPop)
         }
         secondaryEntry<AppRoute.McpServerHost>(swipeDismiss, showTopBarBackButton) {
             McpServerHostScreen(
@@ -1862,6 +1867,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     is AppRoute.CommunityCatalogProvider,
     AppRoute.McpServers,
     is AppRoute.McpServerDetail,
+    AppRoute.RemoteMcp,
     AppRoute.McpServerHost,
     AppRoute.McpServerCalls,
     is AppRoute.ModelProviderDetail,

@@ -107,7 +107,8 @@ class MainActivity : ComponentActivity() {
                         },
                         openSpeechSettings = launchRequests.speechSettings,
                         openTerminal = launchRequests.terminal,
-                        openMcpServerHost = launchRequests.mcpServerHost,
+                        openMcpServerHost = launchRequests.mcpServerHost || launchRequests.remoteMcp,
+                        remoteMcp = launchRequests.remoteMcp,
                         onTerminalOpened = {
                             launchRequests = launchRequests.copy(terminal = false)
                             intent?.action = null
@@ -117,7 +118,7 @@ class MainActivity : ComponentActivity() {
                             intent?.action = null
                         },
                         onMcpServerHostOpened = {
-                            launchRequests = launchRequests.copy(mcpServerHost = false)
+                            launchRequests = launchRequests.copy(mcpServerHost = false, remoteMcp = false)
                             intent?.action = null
                         },
                         onAssistantConversationOpened = { opened ->
@@ -235,6 +236,7 @@ class MainActivity : ComponentActivity() {
             private set
 
         const val ACTION_OPEN_TERMINAL = "io.github.mangi.eta.action.OPEN_TERMINAL"
+        const val ACTION_OPEN_PC_LINK = "io.github.mangi.eta.action.OPEN_PC_LINK"
         const val ACTION_OPEN_MCP_SERVER_HOST = "io.github.mangi.eta.action.OPEN_MCP_SERVER_HOST"
         /** 运行浮层的结果卡片回到本体：App 发起的 run 带会话 ID，直接打开该会话。 */
         const val ACTION_OPEN_CONVERSATION_ID = "io.github.mangi.eta.action.OPEN_CONVERSATION_ID"

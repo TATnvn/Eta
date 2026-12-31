@@ -1,6 +1,6 @@
 package io.github.mangi.eta.agent.tool
 
-import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.eta.agent.virtualdisplay.*
 import io.github.mangi.eta.agent.virtualdisplay.DisplayCanvas
 import android.content.Context
 import android.view.Display
@@ -109,7 +109,9 @@ internal class AgentLocalTools(
     browserSession: AgentBrowserSession? = null,
     browserSessionProvider: (() -> AgentBrowserSession)? = null,
     terminalExecutionContextOverride: TerminalExecutionContext? = null,
-    private val canvas: DisplayCanvas = VirtualDisplayController,
+    source: DisplaySource = DisplaySource.LOCAL,
+    displayLabel: String = "",
+    onEndSession: () -> Unit = {},
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
 
     private val closed = AtomicBoolean(false)
@@ -117,6 +119,9 @@ internal class AgentLocalTools(
     @Volatile
     private var activeDisplayId: Int = Display.DEFAULT_DISPLAY
 
+    val displayTask = guiControl?.let { DisplayTask(context, it, source, displayLabel, rootAvailable, ::invalidateObservation, onEndSession) }
+    private val canvas = displayTask?.canvas ?: VirtualDisplayController
+    private fun invalidateObservation() { guiTools.clearObservation() }
     private val browserSessionRef = lazy {
         browserSessionProvider?.invoke() ?: browserSession ?: AgentBrowserSession()
     }
@@ -178,7 +183,7 @@ internal class AgentLocalTools(
         logger = logger,
         requireContext = ::requireContext,
         rootAvailable = rootAvailable,
-        virtualDisplayEnabled = virtualDisplayEnabled,
+        virtualDisplayEnabled = { displayTask?.virtual ?: virtualDisplayEnabled() },
         lsposedAvailable = lsposedAvailable,
         activeDisplayId = { activeDisplayId },
         setActiveDisplayId = { activeDisplayId = it },
@@ -211,20 +216,21 @@ internal class AgentLocalTools(
         rootCommandExecutor.close()
         skillTools.close()
         guiControl?.close()
-    }
-
-    fun resetCanvas() {
-        guiTools.clearObservation()
-        activeDisplayId = Display.DEFAULT_DISPLAY
-        guiControl?.release()
+        displayTask?.close()
     }
 
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
         if (closed.get()) throw AgentRunCancelledException()
-        val control = guiControl
-        if (control != null && AgentToolRequirements.requiresGuiControl(toolCall.name)) {
-            val name = AgentConsolidatedTools.resolveName(toolCall.name, toolCall.argumentsJson)
-            return control.withAction { generation ->
+        val task = displayTask
+        if (task != null) {
+            val args = runCatching { JSONObject(toolCall.argumentsJson.ifBlank { "{}" }) }.getOrNull()
+                ?: return textResult(errorResult("INVALID_ARGUMENT", "Invalid arguments"))
+            val op = AgentConsolidatedTools.resolve(toolCall.name, args) as? AgentConsolidatedTools.Resolution.Matched
+                ?: return executeLocal(toolCall, null)
+            val name = op.legacyName
+            if (!AgentToolRequirements.requiresGuiControl(name) && name != "release_gui") return executeLocal(toolCall, null)
+            val display = if (name == "launch_app") op.legacyArgs.optString("display", "auto") else "auto"
+            return task.execute(name, display, virtualDisplayEnabled()) { generation ->
                 if (name in sharedInputTools) synchronized(sharedInputTools) { executeLocal(toolCall, generation) }
                 else executeLocal(toolCall, generation)
             }

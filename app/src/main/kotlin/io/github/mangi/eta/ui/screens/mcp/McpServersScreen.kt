@@ -388,7 +388,7 @@ internal fun McpServersScreen(
     ) {
         item(key = "host") {
             val hostStatus by EtaMcpServerHost.status.collectAsStateWithLifecycle()
-            SmallTitle(stringResource(R.string.mcp_group_local_service))
+            SmallTitle(stringResource(R.string.pc_group))
             Card(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
@@ -396,7 +396,7 @@ internal fun McpServersScreen(
             ) {
                 ArrowPreference(
                     title = stringResource(R.string.mcp_host_title),
-                    summary = stringResource(R.string.mcp_host_entry_summary),
+                    summary = stringResource(R.string.pc_local),
                     endActions = {
                         Text(
                             text = if (hostStatus.running) {
@@ -413,6 +413,19 @@ internal fun McpServersScreen(
                         )
                     },
                     onClick = { onNavigate(AppRoute.McpServerHost) },
+                )
+                val link = io.github.mangi.eta.agent.mcp.server.PcLink
+                val state by link.state.collectAsStateWithLifecycle()
+                val count by link.activity.collectAsStateWithLifecycle(initialValue = 0)
+                ArrowPreference(
+                    title = stringResource(R.string.pc_title),
+                    summary = stringResource(R.string.pc_subtitle),
+                    endActions = {
+                        Text(if (count > 0) stringResource(R.string.pc_count, count) else stringResource(state),
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            color = if (state == R.string.pc_online) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions)
+                    },
+                    onClick = { onNavigate(AppRoute.RemoteMcp) },
                 )
             }
         }
