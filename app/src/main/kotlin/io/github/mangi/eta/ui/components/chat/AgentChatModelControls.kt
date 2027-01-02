@@ -103,8 +103,9 @@ internal fun AgentContextUsageButton(
     Box(modifier = modifier) {
         IconButton(
             onClick = {
-                showPopoverState.value = true
-                acpIntegrations?.refresh()
+                val next = !showPopoverState.value
+                showPopoverState.value = next
+                if (next) acpIntegrations?.refresh()
             },
             minWidth = 36.dp,
             minHeight = 36.dp,
