@@ -61,6 +61,7 @@ internal class DetachedTaskSupervisor(
         commandTask: Boolean = false,
         description: String = "",
         timeoutMs: Long = 0,
+        conversationId: String? = null,
     ): DaemonStartResult {
         if (identity != "root" && identity != "user") return DaemonStartResult.Failed("INVALID_ARGUMENT", "执行身份无效")
         if (identity == "root" && !rootAvailable()) return DaemonStartResult.Failed("ROOT_REQUIRED", "Root 授权不可用")
@@ -75,7 +76,7 @@ internal class DetachedTaskSupervisor(
         }
         val id = (if (commandTask) "job_" else "dm_") + UUID.randomUUID().toString().take(8)
         val token = UUID.randomUUID().toString().replace("-", "")
-        if (commandTask) return startCommand(id, command, cwd, identity, environment, description, timeoutMs)
+        if (commandTask) return startCommand(id, command, cwd, identity, environment, description, timeoutMs, conversationId)
         if (identity == "user") return startUserDaemon(id, token, command, cwd, environment, description)
         val wireDir = wireDaemonDir(environment)
         val wirePidFile = "$wireDir/$id.pid"
@@ -212,7 +213,8 @@ internal class DetachedTaskSupervisor(
     }
 
     private fun startCommand(id: String, command: String, cwd: String, identity: String,
-        environment: TerminalEnvironment, description: String, timeoutMs: Long): DaemonStartResult {
+        environment: TerminalEnvironment, description: String, timeoutMs: Long,
+        conversationId: String? = null): DaemonStartResult {
         val workspace = if (identity == "user") TerminalRuntime.userWorkspacePath else TerminalRuntime.ROOT_WORKSPACE_PATH
         val wireDir = when {
             environment.isLinux -> LINUX_DAEMON_DIR
@@ -233,7 +235,8 @@ internal class DetachedTaskSupervisor(
         }
         val task = DetachedTask(id, ownership.pid, ownership.token, command, cwd, identity, environment,
             logPath, System.currentTimeMillis(), LinuxEnvironmentPaths.backendOf(rootfsPath(environment)), workspace,
-            commandTask = true, description = description, timeoutMs = timeoutMs, isolatedGroup = ownership.isolatedGroup)
+            commandTask = true, description = description, timeoutMs = timeoutMs, isolatedGroup = ownership.isolatedGroup,
+            conversationId = conversationId?.takeIf { it.isNotBlank() })
         if (!synchronized(RECORDS_LOCK) { saveTasksLocked(loadTasksLocked() + task) }) {
             oneShotSupervisor.terminateAndReap(process)
             oneShotSupervisor.unregisterProcess(process)
@@ -311,6 +314,14 @@ internal class DetachedTaskSupervisor(
         val tasks = synchronized(RECORDS_LOCK) { loadTasksLocked() }
         val task = tasks.firstOrNull { it.id == id } ?: return false
         if (task.commandTask && task.completedAt == null) return stopCommand(id)
+        if (task.completedAt != null) {
+            removeTaskFiles(listOf(task))
+            synchronized(RECORDS_LOCK) {
+                saveTasksLocked(loadTasksLocked().filterNot { it.id == id })
+            }
+            if (task.identity == "user") releaseUserLease("daemon:$id")
+            return true
+        }
         if (task.identity == "root" && !rootAvailable()) return false
         if (!stopTaskProcess(task)) return false
         synchronized(RECORDS_LOCK) {
@@ -322,6 +333,18 @@ internal class DetachedTaskSupervisor(
         )
         if (task.identity == "user") releaseUserLease("daemon:$id")
         return true
+    }
+
+    /** 批量清理全部已结束任务记录与日志文件，不影响仍在运行的任务。 */
+    fun clearFinished(): Int {
+        val finished = list().filter { !it.running }.map { it.task }
+        if (finished.isEmpty()) return 0
+        removeTaskFiles(finished)
+        val finishedIds = finished.mapTo(mutableSetOf()) { it.id }
+        synchronized(RECORDS_LOCK) {
+            saveTasksLocked(loadTasksLocked().filterNot { it.id in finishedIds })
+        }
+        return finished.size
     }
 
     private fun stopTaskProcess(task: DetachedTask, removeFiles: Boolean = true): Boolean {
@@ -553,11 +576,20 @@ internal class DetachedTaskSupervisor(
             .sortedBy { it.task.startedAt }
             .take(excess)
         if (victims.isEmpty()) return
-        victims.groupBy { it.task.identity }.forEach { (identity, group) ->
+        removeTaskFiles(victims.map { it.task })
+        val victimIds = victims.mapTo(mutableSetOf()) { it.task.id }
+        synchronized(RECORDS_LOCK) {
+            saveTasksLocked(loadTasksLocked().filterNot { it.id in victimIds })
+        }
+    }
+
+    private fun removeTaskFiles(tasks: List<DetachedTask>) {
+        tasks.groupBy { it.identity }.forEach { (identity, group) ->
+            if (identity == "root" && !rootAvailable()) return@forEach
             val removeScript = group.joinToString("\n") {
-                "rm -f ${shellQuote(hostDaemonPath(it.task, it.task.logPath))} " +
-                    shellQuote(hostDaemonPath(it.task, it.task.logPath.removeSuffix(".log") + ".pid")) + " " +
-                    shellQuote(hostDaemonPath(it.task, it.task.logPath.removeSuffix(".log") + ".exit"))
+                "rm -f ${shellQuote(hostDaemonPath(it, it.logPath))} " +
+                    shellQuote(hostDaemonPath(it, it.logPath.removeSuffix(".log") + ".pid")) + " " +
+                    shellQuote(hostDaemonPath(it, it.logPath.removeSuffix(".log") + ".exit"))
             }
             runOneShotShell(
                 processSupervisor = oneShotSupervisor,
@@ -565,10 +597,6 @@ internal class DetachedTaskSupervisor(
                 command = removeScript,
                 timeoutSeconds = 10,
             )
-        }
-        val victimIds = victims.mapTo(mutableSetOf()) { it.task.id }
-        synchronized(RECORDS_LOCK) {
-            saveTasksLocked(loadTasksLocked().filterNot { it.id in victimIds })
         }
     }
 

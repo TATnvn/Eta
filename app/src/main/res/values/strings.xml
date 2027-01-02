@@ -82,6 +82,7 @@
   <string name="terminal_console_mode">Console mode</string>
   <string name="terminal_block_mode">Simple mode</string>
   <string name="terminal_key_paste">Paste</string>
+  <string name="terminal_open_link">Open link</string>
   <string name="terminal_keyboard_show">Show keyboard</string>
   <string name="terminal_keyboard_hide">Hide keyboard</string>
   <string name="terminal_key_left">Left</string>
@@ -103,6 +104,8 @@
   <string name="terminal_daemon_view_logs">Logs</string>
   <string name="terminal_daemon_hide_logs">Hide logs</string>
   <string name="terminal_daemon_logs_empty">No log output yet</string>
+  <string name="terminal_daemon_remove">Remove</string>
+  <string name="terminal_daemon_clear_finished">Clear finished</string>
   <string name="terminal_sessions">Sessions</string>
   <string name="terminal_session_empty">No sessions yet</string>
   <string name="terminal_new_session">New session</string>
@@ -379,7 +382,7 @@
   <string name="ui_enable_web_browsing_tools_8b6b03">Enable web search, reading and browser</string>
   <string name="ui_enable_device_direct_tools_e2d595">Enable device direct tools</string>
   <string name="ui_back_to_bottom_32282e">back to bottom</string>
-  <string name="ui_copy_4edd1d">copy</string>
+  <string name="ui_copy_4edd1d">Copy</string>
   <string name="chat_select_text">Select text</string>
   <string name="ui_install_087db6">Install</string>
   <string name="ui_this_will_close_the_current_page_and_clear_eta_brows_1cd331">This will close the current page and clear Eta Browser\'s cookies and site data. External browsers are not affected.</string>
@@ -1180,6 +1183,8 @@
   <string name="chat_send">Send</string>
   <string name="chat_reasoning_effort">Reasoning effort: %1$s</string>
   <string name="status_unsupported">Unsupported</string>
+  <string name="attachment_camera">Take photo</string>
+  <string name="attachment_camera_unavailable">No camera app available</string>
   <string name="attachment_image">Image</string>
   <string name="attachment_file">File</string>
   <string name="attachment_folder">Folder</string>
